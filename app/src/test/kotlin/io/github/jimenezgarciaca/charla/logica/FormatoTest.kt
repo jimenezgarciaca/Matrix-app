@@ -126,3 +126,28 @@ class DiagnosticoTest {
         assertTrue(Diagnostico.texto().lines().last().endsWith("línea 249"))
     }
 }
+
+class EscalaTest {
+    @Test
+    fun muestreoNoBajaDelMaximo() {
+        assertEquals(1, muestreo(1000, 800, 1280))
+        assertEquals(2, muestreo(4000, 3000, 1280))
+        assertEquals(4, muestreo(8000, 6000, 1280))
+        assertEquals(1, muestreo(0, 0, 1280))
+    }
+
+    @Test
+    fun ajustarConservaProporcion() {
+        assertEquals(2560 to 1920, ajustar(4000, 3000, 2560))
+        assertEquals(1440 to 2560, ajustar(3000, 5333, 2560))
+        assertEquals(800 to 600, ajustar(800, 600, 2560))
+    }
+
+    @Test
+    fun proporcionPorDefectoYLimitada() {
+        assertEquals(4f / 3f, proporcion(null, 10))
+        assertEquals(2.2f, proporcion(5000, 100))
+        assertEquals(0.6f, proporcion(100, 5000))
+        assertEquals(1.5f, proporcion(1500, 1000))
+    }
+}

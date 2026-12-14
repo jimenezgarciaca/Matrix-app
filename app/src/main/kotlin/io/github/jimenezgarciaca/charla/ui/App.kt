@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import de.connect2x.trixnity.client.MatrixClient
 import de.connect2x.trixnity.client.verification
+import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import io.github.jimenezgarciaca.charla.datos.EstadoSesion
 import io.github.jimenezgarciaca.charla.datos.Sesion
@@ -47,6 +48,7 @@ fun App(sesion: Sesion) {
 private const val SALAS = "salas"
 private const val VERIFICAR = "verificar"
 private const val SALA = "sala:"
+private const val IMAGEN = "imagen:"
 
 @Composable
 private fun Principal(cliente: MatrixClient, sesion: Sesion) {
@@ -57,14 +59,23 @@ private fun Principal(cliente: MatrixClient, sesion: Sesion) {
     val activa by cliente.verification.activeDeviceVerification.collectAsState()
     LaunchedEffect(activa) { if (activa != null) pantalla = VERIFICAR }
 
-    BackHandler(enabled = pantalla != SALAS) { pantalla = SALAS }
+    // Desde el visor se vuelve a la sala; desde una sala, a la lista.
+    val volver: () -> Unit = {
+        pantalla = if (pantalla.startsWith(IMAGEN)) SALA + pantalla.removePrefix(IMAGEN).substringBefore('|') else SALAS
+    }
+    BackHandler(enabled = pantalla != SALAS, onBack = volver)
 
     when {
         pantalla == VERIFICAR -> PantallaVerificacion(cliente, onSalir = { pantalla = SALAS })
+        pantalla.startsWith(IMAGEN) -> {
+            val (sala, evento) = pantalla.removePrefix(IMAGEN).split('|', limit = 2)
+            PantallaImagen(cliente, RoomId(sala), EventId(evento), onVolver = volver)
+        }
         pantalla.startsWith(SALA) -> PantallaConversacion(
             cliente = cliente,
             idSala = RoomId(pantalla.removePrefix(SALA)),
-            onVolver = { pantalla = SALAS },
+            onVolver = volver,
+            onAbrirImagen = { evento -> pantalla = IMAGEN + pantalla.removePrefix(SALA) + "|" + evento.full },
         )
         else -> PantallaSalas(
             cliente = cliente,

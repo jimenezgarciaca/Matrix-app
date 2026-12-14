@@ -1,6 +1,20 @@
 package io.github.jimenezgarciaca.charla.ui
 
 import androidx.compose.foundation.background
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import de.connect2x.trixnity.core.model.EventId
+import io.github.jimenezgarciaca.charla.datos.Imagenes
+import io.github.jimenezgarciaca.charla.logica.proporcion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,7 +83,7 @@ import kotlinx.coroutines.launch
 private const val PAGINA = 40
 
 @Composable
-fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> Unit) {
+fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> Unit, onAbrirImagen: (EventId) -> Unit) {
     val sala by remember(idSala) { cliente.room.getById(idSala) }.collectAsState(null)
     val maximo = remember(idSala) { MutableStateFlow(PAGINA) }
     val eventos by remember(idSala) {
@@ -83,6 +97,12 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
     val lista = rememberLazyListState()
     val ambito = rememberCoroutineScope()
     var texto by rememberSaveable(idSala) { mutableStateOf("") }
+    val context = LocalContext.current
+    val enviandoImagenes by Imagenes.enviando.collectAsState()
+    var errorImagen by remember { mutableStateOf<String?>(null) }
+    val selector = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) Imagenes.enviar(context, cliente, idSala, uri) { errorImagen = it }
+    }
 
     // Más historial al acercarse al principio de lo cargado.
     LaunchedEffect(lista, eventos.size) {
@@ -141,16 +161,42 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
                         propio = e.sender == cliente.userId,
                         mostrarAutor = primeroDelGrupo && sala?.isDirect != true,
                         hora = horaMensaje(Instant.ofEpochMilli(e.originTimestamp), zona),
+                        onAbrirImagen = onAbrirImagen,
                     )
                 }
             }
         }
 
+        if (enviandoImagenes > 0) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text("Enviando imagen…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        errorImagen?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+        }
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            IconButton(
+                onClick = {
+                    errorImagen = null
+                    selector.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                },
+                modifier = Modifier.size(48.dp),
+            ) { Icon(Iconos.Imagen, contentDescription = "Enviar imagen") }
             TextField(
                 value = texto,
                 onValueChange = { texto = it },
@@ -203,15 +249,17 @@ private fun Burbuja(
     propio: Boolean,
     mostrarAutor: Boolean,
     hora: String,
+    onAbrirImagen: (EventId) -> Unit,
 ) {
     val colores = MaterialTheme.colorScheme
     val contenido = evento.content
+    val imagen = contenido?.getOrNull() as? RoomMessageEventContent.FileBased.Image
     val (cuerpo, aviso) = when {
         contenido == null && evento.isEncrypted -> "Descifrando…" to true
         contenido == null -> "" to true
         contenido.isFailure -> "Esperando la clave para descifrar" to true
         else -> when (val c = contenido.getOrNull()) {
-            is RoomMessageEventContent.FileBased.Image -> "Imagen (se verá en la versión 0.2)" to true
+            is RoomMessageEventContent.FileBased.Image -> "" to false
             is RoomMessageEventContent -> c.body to false
             else -> "Mensaje no compatible" to true
         }
@@ -234,6 +282,10 @@ private fun Burbuja(
                 modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
             )
         }
+        if (imagen != null) {
+            BurbujaImagen(cliente, evento, imagen, hora, forma) { onAbrirImagen(evento.eventId) }
+            return@Column
+        }
         Row(
             Modifier.widthIn(max = 300.dp).background(fondo, forma).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.Bottom,
@@ -255,3 +307,49 @@ private fun Burbuja(
     }
 }
 
+
+@Composable
+private fun BurbujaImagen(
+    cliente: MatrixClient,
+    evento: TimelineEvent,
+    imagen: RoomMessageEventContent.FileBased.Image,
+    hora: String,
+    forma: RoundedCornerShape,
+    onAbrir: () -> Unit,
+) {
+    val clave = evento.eventId.full
+    var estado by remember(clave) { mutableStateOf<ImageBitmap?>(null) }
+    var fallo by remember(clave) { mutableStateOf(false) }
+    LaunchedEffect(clave) {
+        val b = Imagenes.miniatura(cliente, clave, imagen)
+        if (b == null) fallo = true else estado = b
+    }
+    Box(
+        Modifier.widthIn(max = 260.dp).fillMaxWidth(0.75f)
+            .aspectRatio(proporcion(imagen.info?.width, imagen.info?.height))
+            .clip(forma)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(enabled = estado != null, onClickLabel = "Ver imagen", onClick = onAbrir),
+        contentAlignment = Alignment.Center,
+    ) {
+        val b = estado
+        when {
+            b != null -> Image(b, contentDescription = "Imagen", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            fallo -> Text(
+                "No se ha podido cargar la imagen",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(12.dp),
+            )
+            else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
+        Text(
+            hora,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
