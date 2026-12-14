@@ -1,5 +1,8 @@
 package io.github.jimenezgarciaca.charla.ui
 
+import de.connect2x.trixnity.clientserverapi.client.SyncState
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import de.connect2x.trixnity.core.model.EventId
@@ -147,6 +150,13 @@ fun PantallaSalas(
                     DropdownMenuItem(text = { Text("Cerrar sesión") }, onClick = { menu = false; confirmarSalida = true })
                 }
             }
+        }
+
+        // Barra fina mientras se sincroniza por primera vez o se reconecta (siempre ocupa su sitio, para no mover la lista).
+        val estadoSync by cliente.syncState.collectAsState()
+        val conectando = estadoSync == SyncState.INITIAL_SYNC || estadoSync == SyncState.TIMEOUT || estadoSync == SyncState.ERROR
+        Box(Modifier.fillMaxWidth().height(2.dp)) {
+            if (conectando) LinearProgressIndicator(Modifier.fillMaxSize())
         }
 
         if (metodos is SelfVerificationMethods.CrossSigningEnabled) AvisoVerificacion(onVerificar)

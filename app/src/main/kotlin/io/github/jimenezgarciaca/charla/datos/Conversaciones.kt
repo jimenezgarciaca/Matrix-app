@@ -5,8 +5,10 @@ import de.connect2x.trixnity.client.room
 import de.connect2x.trixnity.client.room.message.MessageBuilder
 import de.connect2x.trixnity.client.room.message.mentions
 import de.connect2x.trixnity.client.room.message.reply
+import de.connect2x.trixnity.client.room.message.replace
 import de.connect2x.trixnity.client.room.message.text
 import de.connect2x.trixnity.client.store.TimelineEvent
+import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.UserId
 import io.github.jimenezgarciaca.charla.logica.FORMATO_HTML
@@ -41,6 +43,20 @@ object Conversaciones {
 
     // El envío no depende de la pantalla: si se sale de la conversación, el mensaje sigue su curso.
     private val ambito = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Sustituye el texto de un mensaje propio ya enviado (edición), con su formato y menciones. */
+    fun editarTexto(cliente: MatrixClient, sala: RoomId, original: EventId, texto: String, menciones: List<Mencion>) {
+        val m = prepararSaliente(texto, menciones)
+        ambito.launch {
+            runCatching {
+                cliente.room.sendMessage(sala) {
+                    if (m.html != null) text(m.cuerpo, format = FORMATO_HTML, formattedBody = m.html) else text(m.cuerpo)
+                    if (m.mencionados.isNotEmpty()) mentions(m.mencionados.map { UserId(it) }.toSet())
+                    replace(original)
+                }
+            }
+        }
+    }
 
     /** Envía el texto con su formato y menciones (ver [prepararSaliente]) y, si hay, la cita. */
     fun enviarTexto(cliente: MatrixClient, sala: RoomId, texto: String, menciones: List<Mencion>, citado: TimelineEvent?) {

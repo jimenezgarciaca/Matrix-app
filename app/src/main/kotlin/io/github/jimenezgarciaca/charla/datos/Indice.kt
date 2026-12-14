@@ -19,6 +19,7 @@ import de.connect2x.trixnity.client.store.sender
 import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.events.ClientEvent
+import de.connect2x.trixnity.core.model.events.m.RelatesTo
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
 import io.github.jimenezgarciaca.charla.logica.palabrasConsulta
 import io.github.jimenezgarciaca.charla.logica.patronLike
@@ -96,10 +97,20 @@ object Indice {
         return texto.trim().take(4000).ifEmpty { null }
     }
 
-    /** Añade (o actualiza) los mensajes indexables de [eventos]. */
+    /** Si [e] es la edición de un mensaje, el mensaje editado y su texto nuevo. */
+    fun edicion(e: TimelineEvent): Pair<EventId, String>? {
+        if (!e.isReplacing) return null
+        val c = e.content?.getOrNull() as? RoomMessageEventContent ?: return null
+        val rel = (c.relatesTo ?: e.relatesTo) as? RelatesTo.Replace ?: return null
+        val nuevo = (rel.newContent as? RoomMessageEventContent)?.body ?: c.body.removePrefix("* ")
+        return rel.eventId to nuevo.trim().take(4000)
+    }
+
+    /** Añade (o actualiza) los mensajes indexables de [eventos]; las ediciones cambian el texto del original. */
     suspend fun guardar(context: Context, eventos: List<TimelineEvent>) {
         val filas = eventos.mapNotNull { e -> textoIndexable(e)?.let { e to it } }
-        if (filas.isEmpty()) return
+        val ediciones = eventos.mapNotNull { e -> edicion(e)?.let { Triple(e.roomId, it.first, it.second) } }
+        if (filas.isEmpty() && ediciones.isEmpty()) return
         val app = context.applicationContext
         withContext(hilo) {
             runCatching {
@@ -114,6 +125,16 @@ object Indice {
                             s.bindText(4, e.sender.full)
                             s.bindText(5, texto)
                             s.bindText(6, plegar(texto))
+                            s.step()
+                            s.reset()
+                        }
+                    }
+                    c.prepare("UPDATE mensajes SET texto = ?, plegado = ? WHERE sala = ? AND evento = ?").use { s ->
+                        for ((sala, evento, texto) in ediciones) {
+                            s.bindText(1, texto)
+                            s.bindText(2, plegar(texto))
+                            s.bindText(3, sala.full)
+                            s.bindText(4, evento.full)
                             s.step()
                             s.reset()
                         }

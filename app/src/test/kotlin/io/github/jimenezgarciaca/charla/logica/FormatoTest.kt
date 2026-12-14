@@ -388,3 +388,20 @@ class MensajesTest {
         assertEquals("https://example.com/x", d[0].second)
     }
 }
+
+class LecturaTest {
+    @Test
+    fun leidoPorTodosEsElLectorMasAtrasado() {
+        assertEquals(3, leidoPorTodosHasta(listOf(0, 3, 1)))
+        assertNull(leidoPorTodosHasta(listOf(0, null)))
+        assertNull(leidoPorTodosHasta(emptyList()))
+    }
+
+    @Test
+    fun estadoDeUnMensajePropio() {
+        assertEquals(EstadoEnvio.LEIDO, estadoEnvio(3, 3))
+        assertEquals(EstadoEnvio.LEIDO, estadoEnvio(5, 3))
+        assertEquals(EstadoEnvio.ENVIADO, estadoEnvio(2, 3))
+        assertEquals(EstadoEnvio.ENVIADO, estadoEnvio(0, null))
+    }
+}
