@@ -21,7 +21,7 @@ fi
 
 # Componentes con android:exported=true
 exportados=$(echo "$manifiesto" | awk '
-  /E: (activity|activity-alias|service|receiver|provider) / { tipo=$2; nombre=""; exp=0 }
+  /E: (activity|activity-alias|service|receiver|provider) / { tipo=$2; nombre="" }
   /A: .*:name\(0x01010003\)/ && tipo != "" && nombre == "" { match($0, /"[^"]+"/); nombre=substr($0, RSTART+1, RLENGTH-2) }
   /A: .*:exported\(0x01010010\)/ && tipo != "" { if ($0 ~ /0xffffffff/) { print tipo " " nombre }; tipo="" }
 ' | sort -u)
