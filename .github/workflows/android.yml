@@ -96,7 +96,7 @@ jobs:
         env:
           SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/charla.jks
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-        run: ./gradlew :app:testReleaseUnitTest :app:assembleRelease --console=plain
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --console=plain
 
       - name: Borrar la clave
         if: always()
