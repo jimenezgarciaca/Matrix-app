@@ -48,19 +48,25 @@ jobs:
       - name: Pruebas unitarias y APK de depuración
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --console=plain
 
-      # Release sin firmar (sin secretos): comprueba R8 y el manifiesto final.
-      - name: APK release sin firmar y comprobaciones
+      # Release sin secretos: comprueba R8 y el manifiesto final, y la firma con la
+      # clave de depuración del runner solo para poder instalarla en el emulador.
+      - name: APK release y comprobaciones
         run: |
           ./gradlew :app:assembleRelease --console=plain
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           echo "Tamaño: $(stat -c%s "$APK") bytes"
           bash .github/scripts/check-apk.sh "$APK"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          "$BT/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
+            --ks-key-alias androiddebugkey --key-pass pass:android \
+            --out "$RUNNER_TEMP/charla-release-prueba.apk" "$APK"
 
-      - name: Prueba de arranque
+      - name: Prueba de arranque (release)
         id: smoke
         timeout-minutes: 25
         env:
-          VARIANT: debug
+          VARIANT: release
+          APK_PATH: ${{ runner.temp }}/charla-release-prueba.apk
         run: bash .github/scripts/emulator.sh
 
   # main o ejecución manual: APK release firmado con la clave de los secretos,
