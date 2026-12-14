@@ -1,5 +1,7 @@
 package io.github.jimenezgarciaca.charla.ui
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.foundation.border
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.platform.LocalUriHandler
@@ -192,6 +194,15 @@ fun PantallaConversacion(
 
     val mensajes = eventos.filter(::seMuestra)
     val lista = rememberLazyListState()
+    val lejosDelFinal by remember { derivedStateOf { lista.firstVisibleItemIndex > 2 } }
+    // Al llegar un mensaje nuevo se baja hasta él si se estaba al final o si es propio. Sin esto, la lista conserva
+    // la posición del mensaje anterior y el nuevo queda fuera de la vista, tapado por el campo de texto.
+    val masReciente = mensajes.firstOrNull()
+    LaunchedEffect(masReciente?.eventId) {
+        if (masReciente != null && (lista.firstVisibleItemIndex <= 2 || masReciente.sender == cliente.userId)) {
+            lista.animateScrollToItem(0)
+        }
+    }
     val ambito = rememberCoroutineScope()
     var campo by rememberSaveable(idSala, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val menciones = remember(idSala) { mutableStateListOf<Mencion>() }
@@ -325,10 +336,11 @@ fun PantallaConversacion(
             return@Column
         }
 
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             state = lista,
             reverseLayout = true,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
         ) {
             items(mensajes.size, key = { mensajes[it].eventId.full }) { i ->
@@ -372,6 +384,16 @@ fun PantallaConversacion(
                         resaltado = resaltado == e.eventId,
                     )
                 }
+            }
+        }
+
+            // Botón para volver al último mensaje cuando se ha subido por el historial.
+            if (lejosDelFinal) {
+                SmallFloatingActionButton(
+                    onClick = { ambito.launch { lista.animateScrollToItem(0) } },
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 12.dp),
+                ) { Icon(Iconos.Abajo, contentDescription = "Ir al último mensaje") }
             }
         }
 

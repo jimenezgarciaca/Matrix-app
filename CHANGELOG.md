@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.7.1
+
+- Botón para bajar al último mensaje cuando se ha subido por el historial.
+- Al enviar o recibir estando al final, la conversación baja hasta el mensaje nuevo (antes quedaba tapado por el campo de texto).
+
 ## 0.7.0
 
 - Menciones: al escribir @ se proponen los miembros de la sala; el mencionado recibe aviso.

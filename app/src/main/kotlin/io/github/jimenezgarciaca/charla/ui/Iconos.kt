@@ -79,6 +79,10 @@ object Iconos {
         moveTo(7f, 10f); lineTo(12f, 15f); lineTo(17f, 10f)
         moveTo(5f, 20f); lineTo(19f, 20f)
     }
+    val Abajo = icono("abajo") {
+        moveTo(12f, 5f); lineTo(12f, 19f)
+        moveTo(6f, 13f); lineTo(12f, 19f); lineTo(18f, 13f)
+    }
     val Candado = icono("candado") {
         moveTo(7f, 11f); lineTo(17f, 11f)
         arcTo(2f, 2f, 0f, false, true, 19f, 13f); lineTo(19f, 19f)
