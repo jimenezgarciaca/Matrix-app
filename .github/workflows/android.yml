@@ -48,6 +48,14 @@ jobs:
       - name: Pruebas unitarias y APK de depuración
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --console=plain
 
+      # Release sin firmar (sin secretos): comprueba R8 y el manifiesto final.
+      - name: APK release sin firmar y comprobaciones
+        run: |
+          ./gradlew :app:assembleRelease --console=plain
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "Tamaño: $(stat -c%s "$APK") bytes"
+          bash .github/scripts/check-apk.sh "$APK"
+
       - name: Prueba de arranque
         id: smoke
         timeout-minutes: 25
