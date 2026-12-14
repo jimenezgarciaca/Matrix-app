@@ -134,6 +134,7 @@ class Sesion(private val app: Context) {
         Avisos.retirarTodo(app)
         Conversaciones.vaciar()
         Imagenes.vaciar()
+        Archivos.borrarCopias(app)
         borrarDatosLocales()
         prefs.edit().clear().commit()
         _estado.value = EstadoSesion.SinSesion
@@ -156,6 +157,7 @@ class Sesion(private val app: Context) {
         val baseDatos = Room.databaseBuilder<TrixnityRoomDatabase>(app, BD)
             .setDriver(EncryptedSQLiteDriver(EncryptionKey(clave)))
         val medios = File(app.filesDir, MEDIOS).apply { mkdirs() }
+        Archivos.podarMedios(medios)
         val cliente = MatrixClient.create(
             repositoriesModule = RepositoriesModule.room(baseDatos),
             mediaStoreModule = MediaStoreModule.okio(medios.toOkioPath()),

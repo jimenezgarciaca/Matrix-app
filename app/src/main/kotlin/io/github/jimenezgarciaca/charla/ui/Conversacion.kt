@@ -32,6 +32,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +61,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,6 +87,7 @@ import de.connect2x.trixnity.client.MatrixClient
 import de.connect2x.trixnity.client.flatten
 import de.connect2x.trixnity.client.room
 import de.connect2x.trixnity.client.room.toFlowList
+import de.connect2x.trixnity.client.store.RoomOutboxMessage
 import de.connect2x.trixnity.client.store.TimelineEvent
 import de.connect2x.trixnity.client.store.eventId
 import de.connect2x.trixnity.client.store.isEncrypted
@@ -94,12 +99,15 @@ import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.events.ClientEvent
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
+import io.github.jimenezgarciaca.charla.datos.Archivos
 import io.github.jimenezgarciaca.charla.datos.Avisos
 import io.github.jimenezgarciaca.charla.datos.Conversaciones
 import io.github.jimenezgarciaca.charla.datos.Imagenes
 import io.github.jimenezgarciaca.charla.logica.TOPE_DESLIZAR_DP
 import io.github.jimenezgarciaca.charla.logica.UMBRAL_RESPONDER_DP
 import io.github.jimenezgarciaca.charla.logica.combinarConGuardada
+import io.github.jimenezgarciaca.charla.logica.etiquetaExtension
+import io.github.jimenezgarciaca.charla.logica.tamanoLegible
 import io.github.jimenezgarciaca.charla.logica.desplazamientoDeslizar
 import io.github.jimenezgarciaca.charla.logica.extractoCita
 import io.github.jimenezgarciaca.charla.logica.horaMensaje
@@ -166,11 +174,24 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
     val teclado = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     val enviandoImagenes by Imagenes.enviando.collectAsState()
-    var errorImagen by remember { mutableStateOf<String?>(null) }
+    val descargas by Archivos.descargas.collectAsState()
+    var aviso by remember { mutableStateOf<String?>(null) }
+    var menuAdjuntar by remember { mutableStateOf(false) }
+    var porGuardar by remember { mutableStateOf<Pair<String, RoomMessageEventContent.FileBased>?>(null) }
+    // Archivos propios aún sin enviar del todo, con su progreso de subida.
+    val pendientes by remember(idSala) { cliente.room.getOutbox(idSala).flatten() }.collectAsState(emptyList())
     LaunchedEffect(idSala) { Avisos.quitar(context, idSala) }
     BackHandler(enabled = respondiendo != null) { respondiendo = null }
     val selector = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) Imagenes.enviar(context, cliente, idSala, uri) { errorImagen = it }
+        if (uri != null) Imagenes.enviar(context, cliente, idSala, uri) { aviso = it }
+    }
+    val selectorArchivo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) Archivos.enviar(context, cliente, idSala, uri) { aviso = it }
+    }
+    val selectorDestino = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val p = porGuardar
+        porGuardar = null
+        if (uri != null && p != null) Archivos.guardar(context, cliente, p.first, p.second, uri) { aviso = it }
     }
 
     // Más historial al acercarse al principio de lo cargado.
@@ -234,6 +255,17 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
                         hora = horaMensaje(Instant.ofEpochMilli(e.originTimestamp), zona),
                         anchoMaximo = anchoMaximo,
                         onAbrirImagen = onAbrirImagen,
+                        descarga = descargas[e.eventId.full],
+                        descargando = descargas.containsKey(e.eventId.full),
+                        onAbrirArchivo = { c ->
+                            aviso = null
+                            Archivos.abrir(context, cliente, e.eventId.full, c) { aviso = it }
+                        },
+                        onGuardarArchivo = { c ->
+                            aviso = null
+                            porGuardar = e.eventId.full to c
+                            selectorDestino.launch(Archivos.nombreDe(c))
+                        },
                         onResponder = {
                             respondiendo = e
                             foco.requestFocus()
@@ -258,11 +290,14 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
                 Text("Enviando imagen…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        errorImagen?.let {
+        pendientes.filter { it.sentAt == null && it.content is RoomMessageEventContent.FileBased }.forEach { pendiente ->
+            EnvioEnCurso(pendiente)
+        }
+        aviso?.let {
             Text(
                 it,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
         }
@@ -274,13 +309,26 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            IconButton(
-                onClick = {
-                    errorImagen = null
-                    selector.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
-                modifier = Modifier.size(48.dp),
-            ) { Icon(Iconos.Imagen, contentDescription = "Enviar imagen") }
+            Box {
+                IconButton(
+                    onClick = { aviso = null; menuAdjuntar = true },
+                    modifier = Modifier.size(48.dp),
+                ) { Icon(Iconos.Clip, contentDescription = "Adjuntar") }
+                DropdownMenu(
+                    expanded = menuAdjuntar,
+                    onDismissRequest = { menuAdjuntar = false },
+                    shape = RoundedCornerShape(20.dp),
+                ) {
+                    OpcionAdjuntar(Iconos.Imagen, "Foto", "Galería del móvil") {
+                        menuAdjuntar = false
+                        selector.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    OpcionAdjuntar(Iconos.Documento, "Archivo", "PDF, Word… hasta 50 MB") {
+                        menuAdjuntar = false
+                        selectorArchivo.launch(arrayOf("*/*"))
+                    }
+                }
+            }
             TextField(
                 value = texto,
                 onValueChange = { texto = it },
@@ -336,12 +384,17 @@ private fun Burbuja(
     hora: String,
     anchoMaximo: Dp,
     onAbrirImagen: (EventId) -> Unit,
+    descarga: Float?,
+    descargando: Boolean,
+    onAbrirArchivo: (RoomMessageEventContent.FileBased) -> Unit,
+    onGuardarArchivo: (RoomMessageEventContent.FileBased) -> Unit,
     onResponder: () -> Unit,
     onIrACita: (EventId) -> Unit,
 ) {
     val colores = MaterialTheme.colorScheme
     val contenido = evento.content
     val imagen = contenido?.getOrNull() as? RoomMessageEventContent.FileBased.Image
+    val archivo = (contenido?.getOrNull() as? RoomMessageEventContent.FileBased)?.takeIf { it !is RoomMessageEventContent.FileBased.Image }
     val idCitado = idRespuesta(evento)
     val (cuerpo, aviso) = when {
         contenido == null && evento.isEncrypted -> "Descifrando…" to true
@@ -417,6 +470,20 @@ private fun Burbuja(
             }
             if (imagen != null) {
                 BurbujaImagen(cliente, evento, imagen, hora, forma) { onAbrirImagen(evento.eventId) }
+                return@Column
+            }
+            if (archivo != null) {
+                BurbujaArchivo(
+                    archivo = archivo,
+                    hora = hora,
+                    fondo = fondo,
+                    tinta = tinta,
+                    forma = forma,
+                    descarga = descarga,
+                    descargando = descargando,
+                    onAbrir = { onAbrirArchivo(archivo) },
+                    onGuardar = { onGuardarArchivo(archivo) },
+                )
                 return@Column
             }
             Column(
@@ -586,5 +653,128 @@ private fun BurbujaImagen(
                 .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                 .padding(horizontal = 6.dp, vertical = 2.dp),
         )
+    }
+}
+
+@Composable
+private fun OpcionAdjuntar(icono: ImageVector, titulo: String, detalle: String, onClick: () -> Unit) {
+    val colores = MaterialTheme.colorScheme
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(titulo, style = MaterialTheme.typography.bodyLarge)
+                Text(detalle, style = MaterialTheme.typography.bodySmall, color = colores.onSurfaceVariant)
+            }
+        },
+        leadingIcon = {
+            Box(
+                Modifier.size(40.dp).background(colores.primaryContainer, RoundedCornerShape(20.dp)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icono, contentDescription = null, tint = colores.onPrimaryContainer, modifier = Modifier.size(22.dp)) }
+        },
+        onClick = onClick,
+        modifier = Modifier.padding(horizontal = 6.dp),
+    )
+}
+
+/** Archivo (PDF, documento, vídeo, audio…): se toca para abrirlo; el botón lo guarda donde elija el usuario. */
+@Composable
+private fun BurbujaArchivo(
+    archivo: RoomMessageEventContent.FileBased,
+    hora: String,
+    fondo: Color,
+    tinta: Color,
+    forma: RoundedCornerShape,
+    descarga: Float?,
+    descargando: Boolean,
+    onAbrir: () -> Unit,
+    onGuardar: () -> Unit,
+) {
+    val nombre = Archivos.nombreDe(archivo)
+    val etiqueta = etiquetaExtension(nombre)
+    val tamano = archivo.info?.size?.let { tamanoLegible(it) }
+    val detalle = when {
+        descargando && descarga != null -> "Descargando… ${(descarga * 100).toInt()} %"
+        descargando -> "Descargando…"
+        else -> listOfNotNull(tamano, etiqueta.ifEmpty { null }).joinToString(" · ")
+    }
+    Column(
+        Modifier.fillMaxWidth(0.8f).clip(forma).background(fondo)
+            .clickable(enabled = !descargando, onClickLabel = "Abrir archivo", onClick = onAbrir)
+            .padding(start = 10.dp, top = 8.dp, end = 4.dp, bottom = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.size(width = 40.dp, height = 48.dp).background(Color.Black.copy(alpha = 0.22f), RoundedCornerShape(8.dp)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(Iconos.Documento, contentDescription = null, tint = tinta, modifier = Modifier.size(22.dp))
+                if (etiqueta.isNotEmpty()) {
+                    Text(etiqueta, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), fontWeight = FontWeight.Bold, color = tinta)
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    nombre,
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = tinta,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (detalle.isNotEmpty()) {
+                    Text(detalle, style = MaterialTheme.typography.labelMedium, color = tinta.copy(alpha = 0.75f))
+                }
+            }
+            IconButton(onClick = onGuardar, enabled = !descargando) {
+                Icon(Iconos.Guardar, contentDescription = "Guardar en el móvil", tint = tinta.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
+            }
+        }
+        if (descargando) {
+            val p = descarga
+            if (p != null) {
+                LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(end = 8.dp, top = 2.dp))
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(end = 8.dp, top = 2.dp))
+            }
+        }
+        Text(
+            hora,
+            style = MaterialTheme.typography.labelSmall,
+            color = tinta.copy(alpha = 0.7f),
+            modifier = Modifier.align(Alignment.End).padding(end = 8.dp, top = 2.dp),
+        )
+    }
+}
+
+/** Archivo propio que se está subiendo, con su progreso. */
+@Composable
+private fun EnvioEnCurso(pendiente: RoomOutboxMessage<*>) {
+    val c = pendiente.content as? RoomMessageEventContent.FileBased ?: return
+    val progreso by pendiente.mediaUploadProgress.collectAsState()
+    val p = progreso
+    val nombre = Archivos.nombreDe(c)
+    val texto = when {
+        pendiente.sendError != null -> "No se ha podido enviar $nombre"
+        p != null && p.total != null -> "Enviando $nombre… ${tamanoLegible(p.transferred)} de ${tamanoLegible(p.total!!)}"
+        else -> "Enviando $nombre…"
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
+        Text(
+            texto,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (pendiente.sendError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (pendiente.sendError == null) {
+            val total = p?.total
+            if (p != null && total != null && total > 0) {
+                LinearProgressIndicator(progress = { (p.transferred.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
+            }
+        }
     }
 }
