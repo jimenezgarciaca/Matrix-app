@@ -36,9 +36,11 @@ if ! echo "$exportados" | grep -qx "activity $PKG.MainActivity"; then
   echo "$manifiesto" | grep -E "E: (activity|receiver|service|provider)|:exported|:name\(" | head -12
   fallo=1
 fi
-# ProfileInstallReceiver y DiagnosticsReceiver (WorkManager) exigen el permiso DUMP, solo del sistema.
+# ProfileInstallReceiver y DiagnosticsReceiver (WorkManager) exigen el permiso DUMP y SystemJobService
+# (WorkManager) BIND_JOB_SERVICE: solo el sistema puede usarlos.
 permitidosExp=$(printf '%s\n' "activity $PKG.MainActivity" "receiver androidx.profileinstaller.ProfileInstallReceiver" \
-  "receiver androidx.work.impl.diagnostics.DiagnosticsReceiver" | sort -u)
+  "receiver androidx.work.impl.diagnostics.DiagnosticsReceiver" \
+  "service androidx.work.impl.background.systemjob.SystemJobService" | sort -u)
 extraExp=$(comm -23 <(echo "$exportados") <(echo "$permitidosExp"))
 if [ -n "$extraExp" ]; then echo "::error::Componentes exportados no esperados: $extraExp"; fallo=1; fi
 
