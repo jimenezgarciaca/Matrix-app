@@ -1,6 +1,12 @@
 package io.github.jimenezgarciaca.charla.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +60,24 @@ private const val IMAGEN = "imagen:"
 private fun Principal(cliente: MatrixClient, sesion: Sesion) {
     var pantalla by rememberSaveable { mutableStateOf(SALAS) }
     val ambito = rememberCoroutineScope()
+
+    // Permiso de notificaciones (Android 13+). Si se deniega, la app funciona sin avisos.
+    val context = LocalContext.current
+    val permiso = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            permiso.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Sala que abrir al tocar una notificación.
+    val pendiente by sesion.salaPendiente.collectAsState()
+    LaunchedEffect(pendiente) {
+        pendiente?.let {
+            pantalla = SALA + it
+            sesion.salaPendiente.value = null
+        }
+    }
 
     // Si otra sesión pide verificar esta, se abre la pantalla de verificación.
     val activa by cliente.verification.activeDeviceVerification.collectAsState()

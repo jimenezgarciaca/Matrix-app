@@ -9,7 +9,11 @@ AAPT="$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -1)aapt2"
 fallo=0
 
 permisos=$("$AAPT" dump permissions "$APK" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort -u)
-permitidos=$(printf '%s\n' "android.permission.INTERNET" "$PKG.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" | sort -u)
+# INTERNET: servidor Matrix. POST_NOTIFICATIONS: avisos. WAKE_LOCK, ACCESS_NETWORK_STATE y
+# RECEIVE_BOOT_COMPLETED: WorkManager (sincronización periódica y reprogramación tras reiniciar).
+permitidos=$(printf '%s\n' "android.permission.INTERNET" "android.permission.POST_NOTIFICATIONS" \
+  "android.permission.WAKE_LOCK" "android.permission.ACCESS_NETWORK_STATE" "android.permission.RECEIVE_BOOT_COMPLETED" \
+  "$PKG.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" | sort -u)
 extra=$(comm -23 <(echo "$permisos") <(echo "$permitidos"))
 echo "Permisos:"; echo "$permisos"
 if [ -n "$extra" ]; then echo "::error::Permisos no esperados: $extra"; fallo=1; fi
@@ -32,7 +36,9 @@ if ! echo "$exportados" | grep -qx "activity $PKG.MainActivity"; then
   echo "$manifiesto" | grep -E "E: (activity|receiver|service|provider)|:exported|:name\(" | head -12
   fallo=1
 fi
-permitidosExp=$(printf '%s\n' "activity $PKG.MainActivity" "receiver androidx.profileinstaller.ProfileInstallReceiver" | sort -u)
+# ProfileInstallReceiver y DiagnosticsReceiver (WorkManager) exigen el permiso DUMP, solo del sistema.
+permitidosExp=$(printf '%s\n' "activity $PKG.MainActivity" "receiver androidx.profileinstaller.ProfileInstallReceiver" \
+  "receiver androidx.work.impl.diagnostics.DiagnosticsReceiver" | sort -u)
 extraExp=$(comm -23 <(echo "$exportados") <(echo "$permitidosExp"))
 if [ -n "$extraExp" ]; then echo "::error::Componentes exportados no esperados: $extraExp"; fallo=1; fi
 

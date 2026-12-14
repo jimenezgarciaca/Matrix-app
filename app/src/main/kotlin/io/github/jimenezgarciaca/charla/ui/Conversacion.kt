@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import de.connect2x.trixnity.core.model.EventId
+import io.github.jimenezgarciaca.charla.datos.Avisos
 import io.github.jimenezgarciaca.charla.datos.Imagenes
 import io.github.jimenezgarciaca.charla.logica.proporcion
 import androidx.compose.foundation.layout.Arrangement
@@ -100,6 +101,7 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
     val context = LocalContext.current
     val enviandoImagenes by Imagenes.enviando.collectAsState()
     var errorImagen by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(idSala) { Avisos.quitar(context, idSala) }
     val selector = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) Imagenes.enviar(context, cliente, idSala, uri) { errorImagen = it }
     }

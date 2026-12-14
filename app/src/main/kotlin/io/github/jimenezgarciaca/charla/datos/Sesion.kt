@@ -57,6 +57,14 @@ class Sesion(private val app: Context) {
     private val _estado = MutableStateFlow<EstadoSesion>(EstadoSesion.Cargando)
     val estado: StateFlow<EstadoSesion> = _estado.asStateFlow()
 
+    /** La app está en pantalla: sincronización continua. Si no, la hace el trabajo periódico. */
+    @Volatile
+    var visible = false
+        private set
+
+    /** Sala que abrir al tocar una notificación. */
+    val salaPendiente = MutableStateFlow<String?>(null)
+
     fun abrir() {
         ambito.launch {
             cerrojo.withLock {
@@ -67,7 +75,10 @@ class Sesion(private val app: Context) {
                 }
                 _estado.value = runCatching { crearCliente(null) }
                     .fold(
-                        onSuccess = { EstadoSesion.Activa(it) },
+                        onSuccess = {
+                            Avisos.programar(app)
+                            EstadoSesion.Activa(it)
+                        },
                         onFailure = {
                             Log.e(TAG, "No se pudo abrir la sesión guardada: ${it.javaClass.simpleName}")
                             EstadoSesion.Fallo("No se ha podido abrir la sesión guardada.")
@@ -101,6 +112,7 @@ class Sesion(private val app: Context) {
             .fold(
                 onSuccess = {
                     prefs.edit().putBoolean(INICIADA, true).commit()
+                    Avisos.programar(app)
                     _estado.value = EstadoSesion.Activa(it)
                     null
                 },
@@ -119,17 +131,20 @@ class Sesion(private val app: Context) {
             runCatching { cliente.logout() }
             runCatching { cliente.closeSuspending() }
         }
+        Avisos.retirarTodo(app)
         borrarDatosLocales()
         prefs.edit().clear().commit()
         _estado.value = EstadoSesion.SinSesion
     }
 
     fun empezarSincronizacion() {
+        visible = true
         val cliente = (_estado.value as? EstadoSesion.Activa)?.cliente ?: return
         ambito.launch { cliente.startSync() }
     }
 
     fun pararSincronizacion() {
+        visible = false
         val cliente = (_estado.value as? EstadoSesion.Activa)?.cliente ?: return
         ambito.launch { cliente.stopSync() }
     }
@@ -148,7 +163,8 @@ class Sesion(private val app: Context) {
             name = "charla"
             httpClientEngine = motor
         }.getOrThrow()
-        cliente.startSync()
+        // Sin pantalla (arranque por el trabajo periódico) no se deja una sincronización continua.
+        if (visible) cliente.startSync()
         cliente
     }
 

@@ -86,5 +86,6 @@ dependencies {
     implementation(libs.trixnity.cryptodriver.vodozemac)
     implementation(libs.sqlitenity.encrypted.driver)
     implementation(libs.ktor.client.okhttp)
+    implementation(libs.androidx.work)
     testImplementation(libs.junit)
 }

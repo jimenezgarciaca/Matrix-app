@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.3.0
+
+- Notificaciones de mensajes nuevos, una por sala, con sincronización periódica cada 15 minutos (Android la retrasa con el móvil en reposo).
+- Al tocar una notificación se abre su sala; al abrir la sala se retira.
+- Sin pantalla no queda una sincronización continua: solo la periódica.
+
 ## 0.2.0
 
 - Imágenes en la conversación (también cifradas), con visor a pantalla completa y zoom.
