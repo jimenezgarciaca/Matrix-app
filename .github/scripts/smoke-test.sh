@@ -7,7 +7,7 @@ VARIANT="${VARIANT:-debug}"
 OUT=/tmp/smoke
 mkdir -p "$OUT"
 
-APK=$(ls app/build/outputs/apk/"$VARIANT"/*.apk | head -1)
+APK="${APK_PATH:-$(ls app/build/outputs/apk/"$VARIANT"/*.apk | head -1)}"
 PKG=io.github.jimenezgarciaca.charla
 if [ "$VARIANT" = "debug" ]; then PKG="$PKG.debug"; fi
 

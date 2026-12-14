@@ -7,6 +7,7 @@ trixnity = "5.12.2"
 sqlitenity = "0.0.8"
 ktor = "3.6.2"
 junit = "4.13.2"
+work = "2.10.1"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
@@ -19,6 +20,7 @@ trixnity-cryptodriver-vodozemac = { module = "de.connect2x.trixnity:trixnity-cli
 sqlitenity-encrypted-driver = { module = "de.connect2x.sqlitenity:sqlitenity-encrypted-driver", version.ref = "sqlitenity" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 junit = { module = "junit:junit", version.ref = "junit" }
+androidx-work = { module = "androidx.work:work-runtime", version.ref = "work" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

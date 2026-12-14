@@ -151,3 +151,39 @@ class EscalaTest {
         assertEquals(1.5f, proporcion(1500, 1000))
     }
 }
+
+class AvisosTest {
+    @Test
+    fun mensajeNuevoSuena() {
+        val d = decidirAvisos(mapOf("!a" to setOf("1", "2")), vistos = setOf("1"), activas = emptySet())
+        assertEquals(mapOf("!a" to true), d.mostrar)
+        assertTrue(d.quitar.isEmpty())
+    }
+
+    @Test
+    fun sinNovedadesSeActualizaEnSilencioSiSigueVisible() {
+        val d = decidirAvisos(mapOf("!a" to setOf("1")), vistos = setOf("1"), activas = setOf("!a"))
+        assertEquals(mapOf("!a" to false), d.mostrar)
+    }
+
+    @Test
+    fun descartadaNoReaparece() {
+        val d = decidirAvisos(mapOf("!a" to setOf("1")), vistos = setOf("1"), activas = emptySet())
+        assertTrue(d.mostrar.isEmpty())
+    }
+
+    @Test
+    fun leidaEnOtroDispositivoSeQuita() {
+        val d = decidirAvisos(mapOf("!b" to setOf("9")), vistos = setOf("9"), activas = setOf("!a", "!b"))
+        assertEquals(setOf("!a"), d.quitar)
+        assertEquals(mapOf("!b" to false), d.mostrar)
+    }
+
+    @Test
+    fun idDeSala() {
+        assertTrue(esIdSala("!abc:example.org"))
+        assertFalse(esIdSala("@ana:example.org"))
+        assertFalse(esIdSala("! a"))
+        assertFalse(esIdSala(null))
+    }
+}

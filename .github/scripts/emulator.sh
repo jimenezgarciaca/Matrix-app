@@ -81,5 +81,8 @@ if grep -q "No se pudo instalar" "$OUT/smoke.txt" 2>/dev/null; then
   result infra
 else
   result crash
+  # Solo la traza del cierre (emulador sin datos personales).
+  echo "== Traza del cierre"
+  cat "$OUT/crash.txt" 2>/dev/null | head -60
 fi
 exit 1
