@@ -281,6 +281,7 @@ fun textoResumen(e: TimelineEvent): String {
         contenido.isFailure -> "No se puede descifrar"
         else -> when (val c = contenido.getOrNull()) {
             is RoomMessageEventContent.FileBased.Image -> "Imagen"
+            is RoomMessageEventContent.FileBased -> "Archivo: ${c.fileName ?: c.body}"
             is RoomMessageEventContent -> if (c.relatesTo?.replyTo != null || e.relatesTo?.replyTo != null) quitarCitaHeredada(c.body) else c.body
             else -> ""
         }

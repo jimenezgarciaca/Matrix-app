@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.6.0
+
+- Enviar archivos (PDF, documentos…) desde el botón de adjuntar, hasta 50 MB o el límite del servidor si es menor.
+- Archivos recibidos: se abren con la app que elija Android o se guardan donde se elija. Vídeos y audios se tratan como archivos.
+- Progreso de subida de los archivos propios.
+- Limpieza de la caché de medios (30 días o 500 MB) y de las copias de archivos abiertos (1 día).
+
 ## 0.5.0
 
 - Imágenes decodificadas a su tamaño de uso: menos memoria y sin cierres con fotos muy grandes.

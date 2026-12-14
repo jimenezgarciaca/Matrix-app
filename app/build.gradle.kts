@@ -87,5 +87,6 @@ dependencies {
     implementation(libs.sqlitenity.encrypted.driver)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.androidx.work)
+    implementation(libs.androidx.core)
     testImplementation(libs.junit)
 }

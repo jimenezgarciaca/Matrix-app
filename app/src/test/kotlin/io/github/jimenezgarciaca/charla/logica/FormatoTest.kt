@@ -239,3 +239,55 @@ class ConversacionTest {
         assertEquals(96f, desplazamientoDeslizar(1000f, 64f, 96f), 0f)
     }
 }
+
+class ArchivosTest {
+    @Test
+    fun nombreSeguroSoloUltimoSegmentoYSinReservados() {
+        assertEquals("informe.pdf", nombreSeguro("../../datos/informe.pdf"))
+        assertEquals("informe.pdf", nombreSeguro("C:\\x\\informe.pdf"))
+        assertEquals("ab.txt", nombreSeguro("a\u0000b.txt"))
+        assertEquals("archivo", nombreSeguro(".."))
+        assertEquals("archivo", nombreSeguro(null))
+        assertEquals("ab", nombreSeguro("a<>:\"|?*b"))
+    }
+
+    @Test
+    fun nombreLargoConservaExtension() {
+        val n = nombreSeguro("x".repeat(300) + ".docx")
+        assertEquals(120, n.length)
+        assertTrue(n.endsWith(".docx"))
+    }
+
+    @Test
+    fun etiquetaYTamano() {
+        assertEquals("PDF", etiquetaExtension("a.pdf"))
+        assertEquals("", etiquetaExtension("sin_extension"))
+        assertEquals("", etiquetaExtension("a.extensionlarga"))
+        assertEquals("812 B", tamanoLegible(812))
+        assertEquals("245 KB", tamanoLegible(245 * 1024))
+        assertEquals("1,2 MB", tamanoLegible(1_258_291))
+        assertEquals("18 MB", tamanoLegible(18L * 1024 * 1024 + 300_000))
+    }
+
+    @Test
+    fun limiteEsElMenor() {
+        assertEquals(MAX_ARCHIVO, limiteSubida(null))
+        assertEquals(MAX_ARCHIVO, limiteSubida(0))
+        assertEquals(10L, limiteSubida(10))
+        assertEquals(MAX_ARCHIVO, limiteSubida(100L * 1024 * 1024))
+    }
+
+    @Test
+    fun podaPorEdadYPorTamano() {
+        val dia = 24L * 60 * 60 * 1000
+        val ahora = 100 * dia
+        val f = listOf(
+            FicheroCache("viejo", ahora - 40 * dia, 10),
+            FicheroCache("a", ahora - 5 * dia, 300),
+            FicheroCache("b", ahora - 2 * dia, 300),
+            FicheroCache("c", ahora - 1 * dia, 300),
+        )
+        assertEquals(listOf("viejo", "a"), seleccionarParaBorrar(f, ahora, 30 * dia, 700).map { it.nombre })
+        assertEquals(listOf("viejo"), seleccionarParaBorrar(f, ahora, 30 * dia, 1000).map { it.nombre })
+    }
+}

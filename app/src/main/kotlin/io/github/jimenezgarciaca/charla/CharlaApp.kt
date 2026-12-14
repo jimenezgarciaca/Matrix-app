@@ -3,6 +3,7 @@ package io.github.jimenezgarciaca.charla
 import android.app.Application
 import de.connect2x.lognity.api.backend.Backend
 import de.connect2x.lognity.api.logger.Level
+import io.github.jimenezgarciaca.charla.datos.Archivos
 import io.github.jimenezgarciaca.charla.datos.Avisos
 import io.github.jimenezgarciaca.charla.datos.Sesion
 
@@ -15,6 +16,7 @@ class CharlaApp : Application() {
         // Registro de Trixnity: en release solo avisos y errores.
         Backend.configSpec = { level = if (BuildConfig.DEBUG) Level.INFO else Level.WARN }
         Avisos.crearCanal(this)
+        Archivos.limpiarCopias(this)
         sesion = Sesion(this)
         sesion.abrir()
     }
