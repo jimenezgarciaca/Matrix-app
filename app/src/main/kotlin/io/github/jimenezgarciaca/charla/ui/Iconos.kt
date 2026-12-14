@@ -32,6 +32,12 @@ object Iconos {
         arcTo(7f, 7f, 0f, true, true, 18f, 11f)
         moveTo(20f, 20f); lineTo(16f, 16f)
     }
+    val Responder = icono("responder") {
+        moveTo(10f, 9f); lineTo(4f, 14f); lineTo(10f, 19f)
+        moveTo(4f, 14f); lineTo(15f, 14f)
+        arcTo(5f, 5f, 0f, false, false, 20f, 9f)
+        lineTo(20f, 5f)
+    }
     val Cerrar = icono("cerrar") {
         moveTo(6f, 6f); lineTo(18f, 18f)
         moveTo(18f, 6f); lineTo(6f, 18f)

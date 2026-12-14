@@ -187,3 +187,63 @@ class AvisosTest {
         assertFalse(esIdSala(null))
     }
 }
+
+class ConversacionTest {
+    private data class M(val id: String, val texto: String?)
+
+    private fun combinar(nuevos: List<M>, guardada: List<M>) =
+        combinarConGuardada(nuevos, guardada, { it.id }) { n, g -> if (n.texto == null && g.texto != null) g else n }
+
+    private val guardada = listOf(M("5", "e"), M("4", "d"), M("3", "c"), M("2", "b"), M("1", "a"))
+
+    @Test
+    fun sinGuardadaSeUsaLoNuevo() {
+        assertEquals(listOf(M("1", "a")), combinar(listOf(M("1", "a")), emptyList()))
+    }
+
+    @Test
+    fun alAbrirSeMuestraLoGuardado() {
+        assertEquals(guardada, combinar(emptyList(), guardada))
+    }
+
+    @Test
+    fun loNuevoSeCompletaConLaParteAntiguaDeLoGuardado() {
+        val nuevos = listOf(M("6", "f"), M("5", "e"))
+        assertEquals(listOf(M("6", "f")) + guardada, combinar(nuevos, guardada))
+    }
+
+    @Test
+    fun unMensajeAunSinDescifrarConservaElTextoGuardado() {
+        val nuevos = listOf(M("5", null), M("4", "d"))
+        assertEquals(guardada, combinar(nuevos, guardada))
+    }
+
+    @Test
+    fun sinEnlaceSeMantieneLoGuardadoHastaQueLoNuevoLoIguala() {
+        val pocos = listOf(M("9", "i"), M("8", "h"))
+        assertEquals(guardada, combinar(pocos, guardada))
+        val muchos = (20 downTo 15).map { M("$it", "x") }
+        assertEquals(muchos, combinar(muchos, guardada))
+    }
+
+    @Test
+    fun quitaLaCitaHeredada() {
+        assertEquals("Lo llevamos nosotros", quitarCitaHeredada("> <@ana:example.com> ¿Traéis el postre?\n> segunda línea\n\nLo llevamos nosotros"))
+        assertEquals("Texto normal", quitarCitaHeredada("Texto normal"))
+        assertEquals("> solo cita", quitarCitaHeredada("> solo cita"))
+    }
+
+    @Test
+    fun extractoEnUnaLineaYRecortado() {
+        assertEquals("uno dos tres", extractoCita("uno\n dos   tres "))
+        assertEquals("abcd…", extractoCita("abcdefghij", 5))
+    }
+
+    @Test
+    fun deslizarSoloHaciaLaDerechaYConTope() {
+        assertEquals(0f, desplazamientoDeslizar(-30f, 64f, 96f), 0f)
+        assertEquals(40f, desplazamientoDeslizar(40f, 64f, 96f), 0f)
+        assertEquals(64f + 36f * 0.35f, desplazamientoDeslizar(100f, 64f, 96f), 0.001f)
+        assertEquals(96f, desplazamientoDeslizar(1000f, 64f, 96f), 0f)
+    }
+}

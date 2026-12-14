@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.4.0
+
+- Responder a un mensaje deslizándolo hacia la derecha; la respuesta muestra el mensaje citado y, al tocarlo, se va a él.
+- Conversación más compacta: menos interlineado, burbujas más anchas y la hora al final de la última línea.
+- Al volver a una conversación aparece completa al instante, sin rellenarse mensaje a mensaje.
+- No se muestran como mensajes las reacciones, las ediciones ni los mensajes borrados.
+
 ## 0.3.0
 
 - Notificaciones de mensajes nuevos, una por sala, con sincronización periódica cada 15 minutos (Android la retrasa con el móvil en reposo).

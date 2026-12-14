@@ -46,6 +46,7 @@ import de.connect2x.trixnity.client.MatrixClient
 import de.connect2x.trixnity.client.flattenValues
 import de.connect2x.trixnity.client.notification
 import de.connect2x.trixnity.client.room
+import de.connect2x.trixnity.client.store.relatesTo
 import de.connect2x.trixnity.client.store.Room
 import de.connect2x.trixnity.client.store.TimelineEvent
 import de.connect2x.trixnity.client.store.isEncrypted
@@ -57,6 +58,7 @@ import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.UserId
 import de.connect2x.trixnity.core.model.events.m.room.Membership
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
+import io.github.jimenezgarciaca.charla.logica.quitarCitaHeredada
 import io.github.jimenezgarciaca.charla.logica.coincide
 import io.github.jimenezgarciaca.charla.logica.etiquetaFecha
 import io.github.jimenezgarciaca.charla.logica.parteLocal
@@ -279,7 +281,7 @@ fun textoResumen(e: TimelineEvent): String {
         contenido.isFailure -> "No se puede descifrar"
         else -> when (val c = contenido.getOrNull()) {
             is RoomMessageEventContent.FileBased.Image -> "Imagen"
-            is RoomMessageEventContent -> c.body
+            is RoomMessageEventContent -> if (c.relatesTo?.replyTo != null || e.relatesTo?.replyTo != null) quitarCitaHeredada(c.body) else c.body
             else -> ""
         }
     }
