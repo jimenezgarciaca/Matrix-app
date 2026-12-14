@@ -194,14 +194,27 @@ fun PantallaConversacion(
 
     val mensajes = eventos.filter(::seMuestra)
     val lista = rememberLazyListState()
-    val lejosDelFinal by remember { derivedStateOf { lista.firstVisibleItemIndex > 2 } }
-    // Al llegar un mensaje nuevo se baja hasta él si se estaba al final o si es propio. Sin esto, la lista conserva
-    // la posición del mensaje anterior y el nuevo queda fuera de la vista, tapado por el campo de texto.
+    // «Al final» = el último mensaje a la vista, como mucho desplazado 48 dp. Se mira la posición y no solo el índice
+    // porque una imagen ocupa casi la pantalla: dos mensajes más arriba ya puede ser estar leyendo el historial.
+    val umbralFinal = with(LocalDensity.current) { 48.dp.roundToPx() }
+    val lejosDelFinal by remember {
+        derivedStateOf { lista.firstVisibleItemIndex > 0 || lista.firstVisibleItemScrollOffset > umbralFinal }
+    }
+    // Al llegar un mensaje nuevo se baja hasta él si es propio o si se estaba al final. La lista conserva la posición
+    // del mensaje que estaba abajo del todo; si ese mensaje sigue abajo del todo, se estaba al final.
     val masReciente = mensajes.firstOrNull()
+    var anteriorMasReciente by remember(idSala) { mutableStateOf<EventId?>(null) }
     LaunchedEffect(masReciente?.eventId) {
-        if (masReciente != null && (lista.firstVisibleItemIndex <= 2 || masReciente.sender == cliente.userId)) {
-            lista.animateScrollToItem(0)
-        }
+        val nuevo = masReciente ?: return@LaunchedEffect
+        val previo = anteriorMasReciente
+        anteriorMasReciente = nuevo.eventId
+        if (previo == null) return@LaunchedEffect
+        val posPrevio = mensajes.indexOfFirst { it.eventId == previo }
+        val estabaAlFinal = posPrevio >= 0 && (
+            lista.firstVisibleItemIndex < posPrevio ||
+                (lista.firstVisibleItemIndex == posPrevio && lista.firstVisibleItemScrollOffset <= umbralFinal)
+            )
+        if (nuevo.sender == cliente.userId || estabaAlFinal) lista.animateScrollToItem(0)
     }
     val ambito = rememberCoroutineScope()
     var campo by rememberSaveable(idSala, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }

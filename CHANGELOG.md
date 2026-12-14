@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.7.2
+
+- Un mensaje recibido ya no baja la conversación si se está leyendo el historial (con imágenes grandes, dos mensajes más arriba se tomaba como estar al final).
+
 ## 0.7.1
 
 - Botón para bajar al último mensaje cuando se ha subido por el historial.
