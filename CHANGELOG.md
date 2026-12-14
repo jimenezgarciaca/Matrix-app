@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.7.3
+
+- Solo se baja al final por un mensaje propio si se ha enviado desde esta conversación en Charla; los enviados desde otro dispositivo, o en una sala con uno mismo, se tratan como recibidos.
+
 ## 0.7.2
 
 - Un mensaje recibido ya no baja la conversación si se está leyendo el historial (con imágenes grandes, dos mensajes más arriba se tomaba como estar al final).

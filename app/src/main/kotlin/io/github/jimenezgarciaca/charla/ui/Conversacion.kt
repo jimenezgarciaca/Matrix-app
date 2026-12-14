@@ -200,10 +200,13 @@ fun PantallaConversacion(
     val lejosDelFinal by remember {
         derivedStateOf { lista.firstVisibleItemIndex > 0 || lista.firstVisibleItemScrollOffset > umbralFinal }
     }
-    // Al llegar un mensaje nuevo se baja hasta él si es propio o si se estaba al final. La lista conserva la posición
-    // del mensaje que estaba abajo del todo; si ese mensaje sigue abajo del todo, se estaba al final.
+    // Al llegar un mensaje nuevo se baja hasta él si se estaba al final o si se acaba de enviar desde aquí. La lista
+    // conserva la posición del mensaje que estaba abajo del todo; si ese mensaje sigue abajo del todo, se estaba al
+    // final. Los mensajes propios enviados desde otro dispositivo (o en una sala con uno mismo) no cuentan como
+    // enviados desde aquí.
     val masReciente = mensajes.firstOrNull()
     var anteriorMasReciente by remember(idSala) { mutableStateOf<EventId?>(null) }
+    var bajarAlPropio by remember(idSala) { mutableStateOf(false) }
     LaunchedEffect(masReciente?.eventId) {
         val nuevo = masReciente ?: return@LaunchedEffect
         val previo = anteriorMasReciente
@@ -214,7 +217,9 @@ fun PantallaConversacion(
             lista.firstVisibleItemIndex < posPrevio ||
                 (lista.firstVisibleItemIndex == posPrevio && lista.firstVisibleItemScrollOffset <= umbralFinal)
             )
-        if (nuevo.sender == cliente.userId || estabaAlFinal) lista.animateScrollToItem(0)
+        val enviadoAqui = bajarAlPropio && nuevo.sender == cliente.userId
+        if (enviadoAqui) bajarAlPropio = false
+        if (enviadoAqui || estabaAlFinal) lista.animateScrollToItem(0)
     }
     val ambito = rememberCoroutineScope()
     var campo by rememberSaveable(idSala, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
@@ -496,6 +501,7 @@ fun PantallaConversacion(
                         campo = TextFieldValue("")
                         val citado = respondiendo
                         respondiendo = null
+                        bajarAlPropio = true
                         Conversaciones.enviarTexto(cliente, idSala, cuerpo, menciones.toList(), citado)
                         menciones.clear()
                         ambito.launch { lista.scrollToItem(0) }
