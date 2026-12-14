@@ -1,0 +1,134 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - '.github/**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Pull requests: escaneo de secretos, pruebas unitarias, APK de depuración y
+  # prueba de arranque. Sin secretos y con permisos de lectura.
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Escaneo de secretos
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_ENABLE_COMMENTS: false
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Pruebas unitarias y APK de depuración
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --console=plain
+
+      - name: Prueba de arranque
+        id: smoke
+        timeout-minutes: 25
+        env:
+          VARIANT: debug
+        run: bash .github/scripts/emulator.sh
+
+  # main o ejecución manual: APK release firmado con la clave de los secretos,
+  # comprobado y publicado en la release "ultima". Sin secretos se detiene.
+  publish:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Preparar la clave de firma
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$SIGNING_STORE_PASSWORD" ]; then
+            echo "::error::Faltan los secretos SIGNING_KEYSTORE_BASE64 o SIGNING_STORE_PASSWORD"
+            exit 1
+          fi
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/charla.jks"
+
+      - name: Pruebas unitarias y APK firmado
+        env:
+          SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/charla.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+        run: ./gradlew :app:testReleaseUnitTest :app:assembleRelease --console=plain
+
+      - name: Borrar la clave
+        if: always()
+        run: rm -f "$RUNNER_TEMP/charla.jks"
+
+      - name: Comprobar el APK
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          case "$APK" in *unsigned*) echo "::error::El APK no está firmado"; exit 1;; esac
+          bash .github/scripts/check-apk.sh "$APK"
+
+      - name: Prueba de arranque
+        id: smoke
+        continue-on-error: true
+        timeout-minutes: 25
+        env:
+          VARIANT: release
+        run: bash .github/scripts/emulator.sh
+
+      - name: Publicar APK como versión "ultima"
+        if: ${{ !contains(steps.smoke.outputs.result, 'crash') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          VERSION=$(./gradlew -q printVersionName --console=plain | tail -1)
+          cp "$APK" charla.apk
+          gh release delete ultima -y --cleanup-tag || true
+          gh release create ultima charla.apk \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Charla ${VERSION} · ${GITHUB_REF_NAME} (${GITHUB_SHA::7})" \
+            --notes "APK firmado generado desde ${GITHUB_REF_NAME} en ${GITHUB_SHA}."
+
+      - name: Resultado de la prueba de arranque
+        if: always()
+        env:
+          RESULT: ${{ steps.smoke.outputs.result }}
+        run: |
+          echo "Prueba de arranque: ${RESULT:-sin resultado}"
+          if [ "$RESULT" = "crash" ]; then
+            echo "::error::La app se cierra al arrancar; no se ha publicado"
+            exit 1
+          fi
