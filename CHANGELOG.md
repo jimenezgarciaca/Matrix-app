@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.7.0
+
+- Menciones: al escribir @ se proponen los miembros de la sala; el mencionado recibe aviso.
+- Formato al escribir: **negrita**, *cursiva* o _cursiva_ y [texto](https://…).
+- Formato recibido (negrita, cursiva, enlaces, listas) y menciones resaltadas; direcciones enlazadas.
+- Buscador de mensajes en cada conversación y en la lista de salas, con índice local cifrado y descarga del historial anterior por sala.
+- Al tocar una cita o un resultado se carga el historial hasta el mensaje.
+
 ## 0.6.0
 
 - Enviar archivos (PDF, documentos…) desde el botón de adjuntar, hasta 50 MB o el límite del servidor si es menor.
