@@ -1,0 +1,25 @@
+[versions]
+agp = "9.2.1"
+kotlin = "2.4.20"
+activityCompose = "1.13.0"
+material3 = "1.4.0"
+trixnity = "5.12.2"
+sqlitenity = "0.0.8"
+ktor = "3.6.2"
+junit = "4.13.2"
+
+[libraries]
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
+trixnity-bom = { module = "de.connect2x.trixnity:trixnity-bom", version.ref = "trixnity" }
+trixnity-client = { module = "de.connect2x.trixnity:trixnity-client" }
+trixnity-repository-room = { module = "de.connect2x.trixnity:trixnity-client-repository-room" }
+trixnity-media-okio = { module = "de.connect2x.trixnity:trixnity-client-media-okio" }
+trixnity-cryptodriver-vodozemac = { module = "de.connect2x.trixnity:trixnity-client-cryptodriver-vodozemac" }
+sqlitenity-encrypted-driver = { module = "de.connect2x.sqlitenity:sqlitenity-encrypted-driver", version.ref = "sqlitenity" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+junit = { module = "junit:junit", version.ref = "junit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
