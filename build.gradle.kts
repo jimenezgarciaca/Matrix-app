@@ -4,8 +4,8 @@ plugins {
 }
 
 // Versión de la app
-val appVersionName by extra("0.4.0")
-val appVersionCode by extra(6)
+val appVersionName by extra("0.5.0")
+val appVersionCode by extra(7)
 
 tasks.register("printVersionName") {
     val v = appVersionName

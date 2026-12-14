@@ -19,7 +19,6 @@ import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
 import de.connect2x.trixnity.core.model.events.m.room.ThumbnailInfo
 import de.connect2x.trixnity.utils.toByteArrayFlow
 import io.github.jimenezgarciaca.charla.logica.ajustar
-import io.github.jimenezgarciaca.charla.logica.muestreo
 import io.ktor.http.ContentType
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -40,8 +39,10 @@ import kotlinx.coroutines.withContext
 object Imagenes {
     private const val TAG = "Charla"
     private const val MAX_DESCARGA = 50L * 1024 * 1024
-    private const val LADO_MINIATURA = 1280
-    private const val LADO_COMPLETA = 4096
+    // Lado mayor al decodificar: la burbuja mide como mucho 260 dp (unos 680 px en el Pixel 8) y el visor
+    // amplía hasta 6 veces. Tamaño exacto, no potencias de 2: una foto de 48 Mpx ya no ocupa 190 MB en memoria.
+    private const val LADO_MINIATURA = 720
+    private const val LADO_COMPLETA = 3072
     private const val LADO_ENVIO = 2560
     private const val LADO_MINIATURA_ENVIO = 800
 
@@ -56,6 +57,9 @@ object Imagenes {
         override fun sizeOf(key: String, value: ImageBitmap) = value.asAndroidBitmap().allocationByteCount
     }
 
+    /** Al cerrar sesión no quedan imágenes de la cuenta en memoria. */
+    fun vaciar() = cache.evictAll()
+
     suspend fun miniatura(cliente: MatrixClient, clave: String, c: RoomMessageEventContent.FileBased.Image): ImageBitmap? {
         val k = "m:$clave"
         cache.get(k)?.let { return it }
@@ -69,7 +73,8 @@ object Imagenes {
         val k = "c:$clave"
         cache.get(k)?.let { return it }
         return withContext(Dispatchers.IO) {
-            val bytes = descargarOriginal(cliente, c) ?: return@withContext null
+            // El original no se guarda en disco: solo se descarga al abrir el visor.
+            val bytes = descargarOriginal(cliente, c, guardar = false) ?: return@withContext null
             decodificar(bytes, LADO_COMPLETA)
         }?.also { cache.put(k, it) }
     }
@@ -89,20 +94,25 @@ object Imagenes {
         return descargarOriginal(cliente, c)
     }
 
-    private suspend fun descargarOriginal(cliente: MatrixClient, c: RoomMessageEventContent.FileBased.Image): ByteArray? {
+    private suspend fun descargarOriginal(
+        cliente: MatrixClient,
+        c: RoomMessageEventContent.FileBased.Image,
+        guardar: Boolean = true,
+    ): ByteArray? {
         val medio = when {
-            c.file != null -> cliente.media.getEncryptedMedia(c.file!!, MAX_DESCARGA, expectedSize = c.info?.size)
-            c.url != null -> cliente.media.getMedia(c.url!!, MAX_DESCARGA, expectedSize = c.info?.size)
+            c.file != null -> cliente.media.getEncryptedMedia(c.file!!, MAX_DESCARGA, expectedSize = c.info?.size, saveToCache = guardar)
+            c.url != null -> cliente.media.getMedia(c.url!!, MAX_DESCARGA, expectedSize = c.info?.size, saveToCache = guardar)
             else -> return null
         }
         return medio.onFailure { Log.w(TAG, "No se pudo descargar una imagen: ${it.javaClass.simpleName}") }
             .getOrNull()?.toByteArray(maxSize = MAX_DESCARGA)
     }
 
-    /** ImageDecoder aplica la orientación EXIF; se reduce con potencias de 2 hasta el lado máximo. */
+    /** ImageDecoder aplica la orientación EXIF; se reduce al tamaño exacto con el lado mayor limitado. */
     private fun decodificar(bytes: ByteArray, maximo: Int): ImageBitmap? = runCatching {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { d, info, _ ->
-            d.setTargetSampleSize(muestreo(info.size.width, info.size.height, maximo))
+            val (w, h) = ajustar(info.size.width, info.size.height, maximo)
+            d.setTargetSize(w, h)
         }.asImageBitmap()
     }.onFailure { Log.w(TAG, "No se pudo decodificar una imagen: ${it.javaClass.simpleName}") }.getOrNull()
 

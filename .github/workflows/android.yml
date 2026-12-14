@@ -12,9 +12,11 @@ on:
 permissions:
   contents: read
 
+# Solo se cancelan ejecuciones de pull requests: una publicación cortada entre el borrado y la
+# creación de la release dejaría "ultima" sin APK.
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Pull requests: escaneo de secretos, pruebas unitarias, APK de depuración y
@@ -30,6 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Escaneo de secretos
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
@@ -80,7 +83,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Sin el token en .git/config: la compilación ejecuta código de dependencias y el token puede escribir.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
