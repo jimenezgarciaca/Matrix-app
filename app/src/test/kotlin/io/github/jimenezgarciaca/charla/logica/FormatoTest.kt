@@ -104,3 +104,25 @@ class FormatoTest {
         assertEquals("?", nombreSas(64))
     }
 }
+
+class DiagnosticoTest {
+    @Test
+    fun anotaSinRepetirYRecorta() {
+        Diagnostico.vaciar()
+        val hora = java.time.LocalTime.of(10, 0, 0)
+        Diagnostico.anotar("Petición propia", hora)
+        Diagnostico.anotar("Petición propia", hora)
+        Diagnostico.anotar("Lista", hora)
+        assertEquals("10:00:00.000 Petición propia\n10:00:00.000 Lista", Diagnostico.texto())
+        assertEquals("abc…", Diagnostico.recortar("abcdef", 3))
+        assertEquals("a b", Diagnostico.recortar("a\nb"))
+    }
+
+    @Test
+    fun limitaElTamano() {
+        Diagnostico.vaciar()
+        repeat(250) { Diagnostico.anotar("línea $it") }
+        assertEquals(200, Diagnostico.texto().lines().size)
+        assertTrue(Diagnostico.texto().lines().last().endsWith("línea 249"))
+    }
+}

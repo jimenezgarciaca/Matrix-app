@@ -48,6 +48,11 @@ import de.connect2x.trixnity.client.verification.ActiveVerificationState
 import de.connect2x.trixnity.client.verification.SelfVerificationMethod
 import de.connect2x.trixnity.client.verification.VerificationService.SelfVerificationMethods
 import de.connect2x.trixnity.core.model.events.m.key.verification.VerificationMethod
+import android.content.Intent
+import android.os.Build
+import androidx.compose.ui.platform.LocalContext
+import io.github.jimenezgarciaca.charla.BuildConfig
+import io.github.jimenezgarciaca.charla.logica.Diagnostico
 import io.github.jimenezgarciaca.charla.logica.nombreSas
 import kotlinx.coroutines.launch
 
@@ -62,9 +67,12 @@ fun PantallaVerificacion(cliente: MatrixClient, onSalir: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Text("Verificar esta sesión", style = MaterialTheme.typography.headlineSmall)
+        LaunchedEffect(metodos) { Diagnostico.anotar("Métodos: ${describir(metodos)}") }
+        LaunchedEffect(activa) { Diagnostico.anotar(if (activa == null) "Sin verificación activa" else "Verificación activa") }
         val a = activa
         if (a != null) {
             VerificacionEnCurso(a, onSalir)
+            Informe()
             return@Column
         }
         when (val m = metodos) {
@@ -85,7 +93,64 @@ fun PantallaVerificacion(cliente: MatrixClient, onSalir: () -> Unit) {
                 Text("Preparando la verificación…")
             }
         }
+        Informe()
     }
+}
+
+/** Informe de diagnóstico: estados de la verificación, sin datos personales. */
+@Composable
+private fun Informe() {
+    val context = LocalContext.current
+    TextButton(onClick = {
+        val cuerpo = buildString {
+            appendLine("Charla ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Android ${Build.VERSION.RELEASE}")
+            appendLine()
+            append(Diagnostico.texto())
+        }
+        val envio = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Charla: informe de verificación")
+            putExtra(Intent.EXTRA_TEXT, cuerpo)
+        }
+        context.startActivity(Intent.createChooser(envio, "Compartir informe"))
+    }) { Text("Compartir informe de diagnóstico") }
+}
+
+private fun describir(m: SelfVerificationMethods?): String = when (m) {
+    null -> "cargando"
+    SelfVerificationMethods.AlreadyCrossSigned -> "ya verificada"
+    SelfVerificationMethods.NoCrossSigningEnabled -> "sin firma cruzada"
+    is SelfVerificationMethods.PreconditionsNotMet -> "condiciones previas (${m.reasons.size})"
+    is SelfVerificationMethods.CrossSigningEnabled -> "firma cruzada: " + m.methods.joinToString(", ") {
+        when (it) {
+            is SelfVerificationMethod.CrossSignedDeviceVerification -> "otra sesión"
+            is SelfVerificationMethod.AesHmacSha2RecoveryKey -> "clave"
+            is SelfVerificationMethod.AesHmacSha2RecoveryKeyWithPbkdf2Passphrase -> "frase"
+        }
+    }
+}
+
+private fun describir(e: ActiveVerificationState): String = when (e) {
+    is ActiveVerificationState.OwnRequest -> "Petición propia enviada"
+    is ActiveVerificationState.TheirRequest -> "Petición recibida"
+    is ActiveVerificationState.Ready -> "Aceptada; métodos comunes: " +
+        e.methods.joinToString(", ") { if (it is VerificationMethod.Sas) "sas" else "otro" }
+    is ActiveVerificationState.Start -> "Inicio de método: " + if (e.method is ActiveSasVerificationMethod) "sas" else "otro"
+    is ActiveVerificationState.WaitForDone -> "Esperando fin (propio=${e.isOurOwn})"
+    ActiveVerificationState.Done -> "Terminada"
+    is ActiveVerificationState.Cancel ->
+        "Cancelada (propia=${e.isOurOwn}, código=${e.content.code.value}, motivo=${Diagnostico.recortar(e.content.reason)})"
+    ActiveVerificationState.AcceptedByOtherDevice -> "Atendida por otra sesión"
+    else -> "Estado indefinido"
+}
+
+private fun describir(s: ActiveSasVerificationState): String = when (s) {
+    is ActiveSasVerificationState.OwnSasStart -> "SAS: inicio propio enviado"
+    is ActiveSasVerificationState.TheirSasStart -> "SAS: inicio recibido"
+    is ActiveSasVerificationState.Accept -> "SAS: aceptado (propio=${s.isOurOwn})"
+    is ActiveSasVerificationState.WaitForKeys -> "SAS: esperando claves (propio=${s.isOurOwn})"
+    is ActiveSasVerificationState.ComparisonByUser -> "SAS: símbolos mostrados"
+    ActiveSasVerificationState.WaitForMacs -> "SAS: esperando confirmación (MAC)"
 }
 
 @Composable
@@ -117,7 +182,14 @@ private fun Metodos(metodos: Set<SelfVerificationMethod>, onSalir: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Button(
-                    onClick = { ambito.launch { error = otraSesion.createDeviceVerification().exceptionOrNull()?.let { "No se ha podido enviar la solicitud" } } },
+                    onClick = {
+                        ambito.launch {
+                            Diagnostico.anotar("Usuario: enviar solicitud")
+                            val fallo = otraSesion.createDeviceVerification().exceptionOrNull()
+                            if (fallo != null) Diagnostico.anotar("Error al enviar solicitud: ${fallo.javaClass.name}")
+                            error = fallo?.let { "No se ha podido enviar la solicitud" }
+                        }
+                    },
                     modifier = Modifier.align(Alignment.End),
                 ) { Text("Enviar solicitud") }
             }
@@ -169,7 +241,8 @@ private fun Metodos(metodos: Set<SelfVerificationMethod>, onSalir: () -> Unit) {
 private fun VerificacionEnCurso(verificacion: ActiveDeviceVerification, onSalir: () -> Unit) {
     val ambito = rememberCoroutineScope()
     val estado by verificacion.state.collectAsState()
-    val cancelar: () -> Unit = { ambito.launch { verificacion.cancel() } }
+    LaunchedEffect(estado) { Diagnostico.anotar(describir(estado)) }
+    val cancelar: () -> Unit = { ambito.launch { Diagnostico.anotar("Usuario: cancelar"); verificacion.cancel() } }
 
     when (val e = estado) {
         is ActiveVerificationState.OwnRequest -> {
@@ -180,14 +253,20 @@ private fun VerificacionEnCurso(verificacion: ActiveDeviceVerification, onSalir:
             Text("Otra de tus sesiones quiere verificar esta.", style = MaterialTheme.typography.bodyLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = cancelar) { Text("Rechazar") }
-                Button(onClick = { ambito.launch { e.ready() } }) { Text("Aceptar") }
+                Button(onClick = { ambito.launch { Diagnostico.anotar("Usuario: aceptar petición"); e.ready() } }) { Text("Aceptar") }
             }
         }
         is ActiveVerificationState.Ready -> {
             Text("Solicitud aceptada.", style = MaterialTheme.typography.bodyLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = cancelar) { Text("Cancelar") }
-                Button(onClick = { ambito.launch { e.start(VerificationMethod.Sas) } }) { Text("Comparar símbolos") }
+                Button(onClick = {
+                    ambito.launch {
+                        Diagnostico.anotar("Usuario: comparar símbolos")
+                        runCatching { e.start(VerificationMethod.Sas) }
+                            .onFailure { Diagnostico.anotar("Error al iniciar SAS: ${it.javaClass.name}") }
+                    }
+                }) { Text("Comparar símbolos") }
             }
         }
         is ActiveVerificationState.Start -> {
@@ -215,9 +294,12 @@ private fun VerificacionEnCurso(verificacion: ActiveDeviceVerification, onSalir:
 private fun Sas(metodo: ActiveSasVerificationMethod, cancelar: () -> Unit) {
     val ambito = rememberCoroutineScope()
     val estado by metodo.state.collectAsState()
+    LaunchedEffect(estado) { Diagnostico.anotar(describir(estado)) }
     when (val s = estado) {
         is ActiveSasVerificationState.TheirSasStart -> {
-            LaunchedEffect(s) { s.accept() }
+            LaunchedEffect(s) {
+                runCatching { s.accept() }.onFailure { Diagnostico.anotar("Error al aceptar SAS: ${it.javaClass.name}") }
+            }
             Espera("Calculando los símbolos…")
         }
         is ActiveSasVerificationState.ComparisonByUser -> {
@@ -233,8 +315,8 @@ private fun Sas(metodo: ActiveSasVerificationMethod, cancelar: () -> Unit) {
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { ambito.launch { s.noMatch() } }) { Text("No coinciden") }
-                Button(onClick = { ambito.launch { s.match() } }) { Text("Coinciden") }
+                TextButton(onClick = { ambito.launch { Diagnostico.anotar("Usuario: no coinciden"); s.noMatch() } }) { Text("No coinciden") }
+                Button(onClick = { ambito.launch { Diagnostico.anotar("Usuario: coinciden"); s.match() } }) { Text("Coinciden") }
             }
         }
         else -> {

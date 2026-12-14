@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.1.1
+
+- Informe de diagnóstico de la verificación, que se comparte desde la pantalla de verificación.
+
 ## 0.1.0
 
 - Inicio de sesión con usuario y contraseña (solo https).
