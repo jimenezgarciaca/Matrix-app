@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.2.0
+
+- Imágenes en la conversación (también cifradas), con visor a pantalla completa y zoom.
+- Envío de imágenes desde el selector del sistema, sin permisos de almacenamiento. Se reenvían en JPEG de 2560 px como máximo y sin metadatos (se quita la ubicación).
+
 ## 0.1.2
 
 - Corregida la verificación con símbolos: la aceptación se cancelaba al cambiar la pantalla y la otra sesión se quedaba esperando.

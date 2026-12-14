@@ -44,6 +44,17 @@ object Iconos {
     val Enviar = icono("enviar") {
         moveTo(4f, 12f); lineTo(20f, 4f); lineTo(14f, 20f); lineTo(11f, 13f); close()
     }
+    val Imagen = icono("imagen") {
+        moveTo(6f, 3f); lineTo(18f, 3f)
+        arcTo(3f, 3f, 0f, false, true, 21f, 6f); lineTo(21f, 18f)
+        arcTo(3f, 3f, 0f, false, true, 18f, 21f); lineTo(6f, 21f)
+        arcTo(3f, 3f, 0f, false, true, 3f, 18f); lineTo(3f, 6f)
+        arcTo(3f, 3f, 0f, false, true, 6f, 3f)
+        moveTo(11f, 9f)
+        arcTo(2f, 2f, 0f, true, true, 7f, 9f)
+        arcTo(2f, 2f, 0f, true, true, 11f, 9f)
+        moveTo(21f, 15f); lineTo(16f, 10f); lineTo(5f, 21f)
+    }
     val Candado = icono("candado") {
         moveTo(7f, 11f); lineTo(17f, 11f)
         arcTo(2f, 2f, 0f, false, true, 19f, 13f); lineTo(19f, 19f)
