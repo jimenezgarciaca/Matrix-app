@@ -1,0 +1,92 @@
+package io.github.jimenezgarciaca.charla.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import de.connect2x.trixnity.client.MatrixClient
+import de.connect2x.trixnity.client.verification
+import de.connect2x.trixnity.core.model.RoomId
+import io.github.jimenezgarciaca.charla.datos.EstadoSesion
+import io.github.jimenezgarciaca.charla.datos.Sesion
+import kotlinx.coroutines.launch
+
+@Composable
+fun App(sesion: Sesion) {
+    val estado by sesion.estado.collectAsState()
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        when (val e = estado) {
+            EstadoSesion.Cargando -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            EstadoSesion.SinSesion -> PantallaInicioSesion(sesion)
+            is EstadoSesion.Fallo -> PantallaFallo(e.mensaje, sesion)
+            is EstadoSesion.Activa -> Principal(e.cliente, sesion)
+        }
+    }
+}
+
+private const val SALAS = "salas"
+private const val VERIFICAR = "verificar"
+private const val SALA = "sala:"
+
+@Composable
+private fun Principal(cliente: MatrixClient, sesion: Sesion) {
+    var pantalla by rememberSaveable { mutableStateOf(SALAS) }
+    val ambito = rememberCoroutineScope()
+
+    // Si otra sesión pide verificar esta, se abre la pantalla de verificación.
+    val activa by cliente.verification.activeDeviceVerification.collectAsState()
+    LaunchedEffect(activa) { if (activa != null) pantalla = VERIFICAR }
+
+    BackHandler(enabled = pantalla != SALAS) { pantalla = SALAS }
+
+    when {
+        pantalla == VERIFICAR -> PantallaVerificacion(cliente, onSalir = { pantalla = SALAS })
+        pantalla.startsWith(SALA) -> PantallaConversacion(
+            cliente = cliente,
+            idSala = RoomId(pantalla.removePrefix(SALA)),
+            onVolver = { pantalla = SALAS },
+        )
+        else -> PantallaSalas(
+            cliente = cliente,
+            onAbrir = { pantalla = SALA + it.full },
+            onVerificar = { pantalla = VERIFICAR },
+            onCerrarSesion = { ambito.launch { sesion.salir() } },
+        )
+    }
+}
+
+@Composable
+private fun PantallaFallo(mensaje: String, sesion: Sesion) {
+    val ambito = rememberCoroutineScope()
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        Text(mensaje, style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Puedes cerrar la sesión y volver a entrar. Los mensajes cifrados se recuperan con la clave de recuperación.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Button(onClick = { ambito.launch { sesion.salir() } }) { Text("Cerrar sesión") }
+    }
+}

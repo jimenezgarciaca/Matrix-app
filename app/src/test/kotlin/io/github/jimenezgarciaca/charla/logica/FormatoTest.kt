@@ -1,0 +1,106 @@
+package io.github.jimenezgarciaca.charla.logica
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FormatoTest {
+    private val madrid = ZoneId.of("Europe/Madrid")
+    private val ahora = Instant.parse("2026-12-14T10:00:00Z") // lunes, 11:00 en Madrid
+
+    @Test
+    fun fechaDeHoyMuestraHora() {
+        assertEquals("09:42", etiquetaFecha(Instant.parse("2026-12-14T08:42:00Z"), ahora, madrid))
+    }
+
+    @Test
+    fun fechaDeAyer() {
+        assertEquals("Ayer", etiquetaFecha(Instant.parse("2026-12-13T20:00:00Z"), ahora, madrid))
+    }
+
+    @Test
+    fun fechaDeEstaSemanaMuestraDia() {
+        val e = etiquetaFecha(Instant.parse("2026-12-10T12:00:00Z"), ahora, madrid)
+        assertFalse(e.contains("."))
+        assertTrue(e.isNotEmpty() && e.length <= 4)
+    }
+
+    @Test
+    fun fechaAntiguaMuestraDiaYMes() {
+        val e = etiquetaFecha(Instant.parse("2026-11-02T12:00:00Z"), ahora, madrid)
+        assertTrue(e.startsWith("2 "))
+        assertFalse(e.contains("2026"))
+    }
+
+    @Test
+    fun fechaDeOtroAnioLlevaAnio() {
+        assertTrue(etiquetaFecha(Instant.parse("2025-03-02T12:00:00Z"), ahora, madrid).endsWith("2025"))
+    }
+
+    @Test
+    fun medianocheEnMadridCuentaComoHoy() {
+        // 23:30 UTC del 13 es 00:30 del 14 en Madrid
+        assertEquals("00:30", etiquetaFecha(Instant.parse("2026-12-13T23:30:00Z"), ahora, madrid))
+    }
+
+    @Test
+    fun separadores() {
+        val hoy = LocalDate.of(2026, 12, 14)
+        assertEquals("Hoy", separadorDia(hoy, hoy))
+        assertEquals("Ayer", separadorDia(hoy.minusDays(1), hoy))
+        assertTrue(separadorDia(LocalDate.of(2024, 1, 5), hoy).endsWith("2024"))
+    }
+
+    @Test
+    fun busquedaSinTildesNiMayusculas() {
+        assertTrue(coincide("Lucía", "lucia"))
+        assertTrue(coincide("Lista de la compra", "COMPRA lista"))
+        assertFalse(coincide("Trabajo", "familia"))
+        assertTrue(coincide("Cualquiera", "   "))
+    }
+
+    @Test
+    fun iniciales() {
+        assertEquals("L", inicial("lucía"))
+        assertEquals("A", inicial("@ana:example.org"))
+        assertEquals("?", inicial(""))
+    }
+
+    @Test
+    fun parteLocalDeUsuario() {
+        assertEquals("ana", parteLocal("@ana:example.org"))
+    }
+
+    @Test
+    fun servidorSinEsquemaUsaHttps() {
+        assertEquals(Servidor.Valido("https://matrix.example.org"), normalizarServidor(" matrix.example.org/ "))
+        assertEquals(Servidor.Valido("https://example.org:8448"), normalizarServidor("https://example.org:8448"))
+    }
+
+    @Test
+    fun servidorHttpSeRechaza() {
+        assertTrue(normalizarServidor("http://example.org") is Servidor.Invalido)
+        assertTrue(normalizarServidor("") is Servidor.Invalido)
+        assertTrue(normalizarServidor("localhost") is Servidor.Invalido)
+        assertTrue(normalizarServidor("mi servidor.org") is Servidor.Invalido)
+    }
+
+    @Test
+    fun servidorDeducidoDelUsuario() {
+        assertEquals("example.org", servidorDeUsuario("@ana:example.org"))
+        assertNull(servidorDeUsuario("ana"))
+    }
+
+    @Test
+    fun tablaSasCompleta() {
+        assertEquals(64, NOMBRES_SAS.size)
+        assertEquals("Perro", nombreSas(0))
+        assertEquals("Chincheta", nombreSas(63))
+        assertEquals("?", nombreSas(64))
+    }
+}

@@ -1,0 +1,9 @@
+# Cambios
+
+## 0.1.0
+
+- Inicio de sesión con usuario y contraseña (solo https).
+- Lista de salas con buscador, último mensaje y no leídos.
+- Conversación de texto con burbujas, cifrada de extremo a extremo.
+- Verificación de la sesión con otra sesión (símbolos) o con la clave de recuperación.
+- Sesión y claves en una base de datos cifrada con el almacén de claves de Android.

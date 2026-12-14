@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dos burbujas de conversación superpuestas. Zona segura: círculo de 66 dp centrado en 108 dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#EADDFF"
+        android:pathData="M34,36h28a8,8 0,0 1,8 8v14a8,8 0,0 1,-8 8h-18l-9,8v-8h-1a8,8 0,0 1,-8 -8v-14a8,8 0,0 1,8 -8z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52,48h22a7,7 0,0 1,7 7v11a7,7 0,0 1,-7 7h-1v7l-8,-7h-13a7,7 0,0 1,-7 -7v-11a7,7 0,0 1,7 -7z" />
+</vector>
