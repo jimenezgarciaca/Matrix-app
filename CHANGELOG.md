@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.1.2
+
+- Corregida la verificación con símbolos: la aceptación se cancelaba al cambiar la pantalla y la otra sesión se quedaba esperando.
+
 ## 0.1.1
 
 - Informe de diagnóstico de la verificación, que se comparte desde la pantalla de verificación.
