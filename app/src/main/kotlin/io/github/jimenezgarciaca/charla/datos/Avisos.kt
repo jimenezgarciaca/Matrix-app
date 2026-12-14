@@ -151,6 +151,8 @@ object Avisos {
         r.name?.explicitName?.let { return it }
         val heroes = r.name?.heroes.orEmpty().take(3)
         if (heroes.isEmpty()) return "Charla"
-        return heroes.joinToString(", ") { h -> cliente.user.getById(sala, h).first()?.name ?: parteLocal(h.full) }
+        val nombres = mutableListOf<String>()
+        for (h in heroes) nombres += cliente.user.getById(sala, h).first()?.name ?: parteLocal(h.full)
+        return nombres.joinToString(", ")
     }
 }
