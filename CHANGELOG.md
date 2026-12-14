@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.5.0
+
+- Imágenes decodificadas a su tamaño de uso: menos memoria y sin cierres con fotos muy grandes.
+- Las imágenes abiertas en el visor no se guardan en disco.
+- La clave de recuperación se escribe con teclado de contraseña (el teclado no la aprende).
+- Al pedir abrir una sala desde fuera solo se abre si es una sala de la cuenta.
+- Al cerrar sesión se vacía también la memoria de imágenes.
+- CI: sin el token de GitHub guardado durante la compilación; las publicaciones no se cancelan a medias.
+- Gradle 9.9.4, Android Gradle Plugin 9.5.3 y Kotlin 2.5.0.
+
 ## 0.4.0
 
 - Responder a un mensaje deslizándolo hacia la derecha; la respuesta muestra el mensaje citado y, al tocarlo, se va a él.

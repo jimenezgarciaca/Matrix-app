@@ -29,11 +29,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import de.connect2x.trixnity.client.MatrixClient
+import de.connect2x.trixnity.client.room
 import de.connect2x.trixnity.client.verification
 import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import io.github.jimenezgarciaca.charla.datos.EstadoSesion
 import io.github.jimenezgarciaca.charla.datos.Sesion
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -72,11 +74,11 @@ private fun Principal(cliente: MatrixClient, sesion: Sesion) {
 
     // Sala que abrir al tocar una notificación.
     val pendiente by sesion.salaPendiente.collectAsState()
+    // Solo se abre si es una sala de la cuenta: la actividad es exportada y otra app podría pedir cualquiera.
     LaunchedEffect(pendiente) {
-        pendiente?.let {
-            pantalla = SALA + it
-            sesion.salaPendiente.value = null
-        }
+        val id = pendiente ?: return@LaunchedEffect
+        sesion.salaPendiente.value = null
+        if (cliente.room.getById(RoomId(id)).first() != null) pantalla = SALA + id
     }
 
     // Si otra sesión pide verificar esta, se abre la pantalla de verificación.

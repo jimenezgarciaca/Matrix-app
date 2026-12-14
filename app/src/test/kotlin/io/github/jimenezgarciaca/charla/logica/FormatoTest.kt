@@ -129,14 +129,6 @@ class DiagnosticoTest {
 
 class EscalaTest {
     @Test
-    fun muestreoNoBajaDelMaximo() {
-        assertEquals(1, muestreo(1000, 800, 1280))
-        assertEquals(2, muestreo(4000, 3000, 1280))
-        assertEquals(4, muestreo(8000, 6000, 1280))
-        assertEquals(1, muestreo(0, 0, 1280))
-    }
-
-    @Test
     fun ajustarConservaProporcion() {
         assertEquals(2560 to 1920, ajustar(4000, 3000, 2560))
         assertEquals(1440 to 2560, ajustar(3000, 5333, 2560))

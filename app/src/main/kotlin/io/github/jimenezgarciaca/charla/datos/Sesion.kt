@@ -133,6 +133,7 @@ class Sesion(private val app: Context) {
         }
         Avisos.retirarTodo(app)
         Conversaciones.vaciar()
+        Imagenes.vaciar()
         borrarDatosLocales()
         prefs.edit().clear().commit()
         _estado.value = EstadoSesion.SinSesion

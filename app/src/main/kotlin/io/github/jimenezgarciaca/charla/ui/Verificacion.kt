@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -219,7 +220,8 @@ private fun Metodos(metodos: Set<SelfVerificationMethod>, onSalir: () -> Unit) {
                     onValueChange = { entrada = it; error = null },
                     label = { Text(if (frase != null) "Clave o frase de recuperación" else "Clave de recuperación") },
                     textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 16.sp),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+                    // Tipo contraseña: el teclado no aprende ni sugiere la clave de recuperación.
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 FilledTonalButton(
