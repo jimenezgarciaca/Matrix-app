@@ -2,10 +2,16 @@ package io.github.jimenezgarciaca.charla.datos
 
 import de.connect2x.trixnity.client.MatrixClient
 import de.connect2x.trixnity.client.room
+import de.connect2x.trixnity.client.room.message.MessageBuilder
+import de.connect2x.trixnity.client.room.message.mentions
 import de.connect2x.trixnity.client.room.message.reply
 import de.connect2x.trixnity.client.room.message.text
 import de.connect2x.trixnity.client.store.TimelineEvent
 import de.connect2x.trixnity.core.model.RoomId
+import de.connect2x.trixnity.core.model.UserId
+import io.github.jimenezgarciaca.charla.logica.FORMATO_HTML
+import io.github.jimenezgarciaca.charla.logica.Mencion
+import io.github.jimenezgarciaca.charla.logica.prepararSaliente
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,16 +42,22 @@ object Conversaciones {
     // El envío no depende de la pantalla: si se sale de la conversación, el mensaje sigue su curso.
     private val ambito = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    fun enviarTexto(cliente: MatrixClient, sala: RoomId, cuerpo: String, citado: TimelineEvent?) {
+    /** Envía el texto con su formato y menciones (ver [prepararSaliente]) y, si hay, la cita. */
+    fun enviarTexto(cliente: MatrixClient, sala: RoomId, texto: String, menciones: List<Mencion>, citado: TimelineEvent?) {
+        val m = prepararSaliente(texto, menciones)
+        val contenido: MessageBuilder.() -> Unit = {
+            if (m.html != null) text(m.cuerpo, format = FORMATO_HTML, formattedBody = m.html) else text(m.cuerpo)
+            if (m.mencionados.isNotEmpty()) mentions(m.mencionados.map { UserId(it) }.toSet())
+        }
         ambito.launch {
             val conCita = citado != null && runCatching {
                 cliente.room.sendMessage(sala) {
-                    text(cuerpo)
+                    contenido()
                     reply(citado)
                 }
             }.isSuccess
             // Si no se puede preparar la cita (mensaje citado no disponible), el texto se envía sin ella.
-            if (!conCita) cliente.room.sendMessage(sala) { text(cuerpo) }
+            if (!conCita) cliente.room.sendMessage(sala) { contenido() }
         }
     }
 }

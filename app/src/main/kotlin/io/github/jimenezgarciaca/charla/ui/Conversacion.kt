@@ -1,5 +1,21 @@
 package io.github.jimenezgarciaca.charla.ui
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.foundation.border
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import de.connect2x.trixnity.client.user
+import de.connect2x.trixnity.core.model.events.m.room.Membership
+import io.github.jimenezgarciaca.charla.datos.Indice
+import io.github.jimenezgarciaca.charla.logica.Mencion
+import io.github.jimenezgarciaca.charla.logica.coincideMiembro
+import io.github.jimenezgarciaca.charla.logica.consultaMencion
+import io.github.jimenezgarciaca.charla.logica.insertarMencion
+import kotlinx.coroutines.delay
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -128,6 +144,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val PAGINA = 40
+private const val PAGINA_SALTO = 200
+private const val MAX_SALTO = 5000
 
 /** Texto de los mensajes: algo más compacto que bodyLarge (interlineado 21 en vez de 24, sin espaciado extra). */
 @Composable
@@ -148,7 +166,13 @@ private fun idRespuesta(e: TimelineEvent): EventId? =
 
 @OptIn(FlowPreview::class)
 @Composable
-fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> Unit, onAbrirImagen: (EventId) -> Unit) {
+fun PantallaConversacion(
+    cliente: MatrixClient,
+    idSala: RoomId,
+    onVolver: () -> Unit,
+    onAbrirImagen: (EventId) -> Unit,
+    saltarA: EventId? = null,
+) {
     val sala by remember(idSala) { cliente.room.getById(idSala) }.collectAsState(null)
     val maximo = remember(idSala) { MutableStateFlow(PAGINA) }
     // Lo mostrado la última vez que se abrió esta sala: aparece al instante mientras Trixnity relee la base de datos.
@@ -164,11 +188,46 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
             }
     }.collectAsState(guardada)
     LaunchedEffect(idSala, eventos) { Conversaciones.guardar(idSala, eventos) }
+    // Lo cargado en pantalla también entra en el índice del buscador.
+    val contexto = LocalContext.current
+    LaunchedEffect(idSala, eventos) { Indice.guardar(contexto, eventos) }
 
     val mensajes = eventos.filter(::seMuestra)
     val lista = rememberLazyListState()
+    // «Al final» = el último mensaje a la vista, como mucho desplazado 48 dp. Se mira la posición y no solo el índice
+    // porque una imagen ocupa casi la pantalla: dos mensajes más arriba ya puede ser estar leyendo el historial.
+    val umbralFinal = with(LocalDensity.current) { 48.dp.roundToPx() }
+    val lejosDelFinal by remember {
+        derivedStateOf { lista.firstVisibleItemIndex > 0 || lista.firstVisibleItemScrollOffset > umbralFinal }
+    }
+    // Al llegar un mensaje nuevo se baja hasta él si se estaba al final o si se acaba de enviar desde aquí. La lista
+    // conserva la posición del mensaje que estaba abajo del todo; si ese mensaje sigue abajo del todo, se estaba al
+    // final. Los mensajes propios enviados desde otro dispositivo (o en una sala con uno mismo) no cuentan como
+    // enviados desde aquí.
+    val masReciente = mensajes.firstOrNull()
+    var anteriorMasReciente by remember(idSala) { mutableStateOf<EventId?>(null) }
+    var bajarAlPropio by remember(idSala) { mutableStateOf(false) }
+    LaunchedEffect(masReciente?.eventId) {
+        val nuevo = masReciente ?: return@LaunchedEffect
+        val previo = anteriorMasReciente
+        anteriorMasReciente = nuevo.eventId
+        if (previo == null) return@LaunchedEffect
+        val posPrevio = mensajes.indexOfFirst { it.eventId == previo }
+        val estabaAlFinal = posPrevio >= 0 && (
+            lista.firstVisibleItemIndex < posPrevio ||
+                (lista.firstVisibleItemIndex == posPrevio && lista.firstVisibleItemScrollOffset <= umbralFinal)
+            )
+        val enviadoAqui = bajarAlPropio && nuevo.sender == cliente.userId
+        if (enviadoAqui) bajarAlPropio = false
+        if (enviadoAqui || estabaAlFinal) lista.animateScrollToItem(0)
+    }
     val ambito = rememberCoroutineScope()
-    var texto by rememberSaveable(idSala) { mutableStateOf("") }
+    var campo by rememberSaveable(idSala, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+    val menciones = remember(idSala) { mutableStateListOf<Mencion>() }
+    var buscando by rememberSaveable(idSala) { mutableStateOf(false) }
+    var consultaBusqueda by rememberSaveable(idSala) { mutableStateOf("") }
+    var objetivo by remember(idSala, saltarA) { mutableStateOf(saltarA) }
+    var resaltado by remember(idSala) { mutableStateOf<EventId?>(null) }
     var respondiendo by remember(idSala) { mutableStateOf<TimelineEvent?>(null) }
     val foco = remember { FocusRequester() }
     val teclado = LocalSoftwareKeyboardController.current
@@ -182,6 +241,48 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
     val pendientes by remember(idSala) { cliente.room.getOutbox(idSala).flatten() }.collectAsState(emptyList())
     LaunchedEffect(idSala) { Avisos.quitar(context, idSala) }
     BackHandler(enabled = respondiendo != null) { respondiendo = null }
+    BackHandler(enabled = buscando) { buscando = false }
+
+    // Miembros para las sugerencias de menciones.
+    LaunchedEffect(idSala) { runCatching { cliente.user.loadMembers(idSala, wait = false) } }
+    val miembros by remember(idSala) {
+        cliente.user.getAll(idSala).flatten().map { m -> m.values.filterNotNull().filter { it.event.content.membership == Membership.JOIN } }
+    }.collectAsState(emptyList())
+    val consultaArroba = consultaMencion(campo.text, campo.selection.start)
+    val sugeridos = if (consultaArroba == null) emptyList() else miembros
+        .filter { it.userId != cliente.userId && coincideMiembro(it.name, it.userId.full, consultaArroba.second) }
+        .sortedBy { it.name.lowercase() }
+        .take(5)
+
+    // Ir a un mensaje (desde el buscador): se carga más historial hasta encontrarlo.
+    LaunchedEffect(objetivo, eventos.size) {
+        val obj = objetivo ?: return@LaunchedEffect
+        val indice = mensajes.indexOfFirst { it.eventId == obj }
+        if (indice >= 0) {
+            lista.scrollToItem(indice)
+            resaltado = obj
+            objetivo = null
+            return@LaunchedEffect
+        }
+        if (maximo.value >= MAX_SALTO) {
+            aviso = "El mensaje está demasiado atrás en el historial"
+            objetivo = null
+            return@LaunchedEffect
+        }
+        if (eventos.size >= maximo.value) {
+            maximo.value += PAGINA_SALTO
+            return@LaunchedEffect
+        }
+        delay(5000)
+        aviso = "No se ha encontrado el mensaje"
+        objetivo = null
+    }
+    LaunchedEffect(resaltado) {
+        if (resaltado != null) {
+            delay(2500)
+            resaltado = null
+        }
+    }
     val selector = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) Imagenes.enviar(context, cliente, idSala, uri) { aviso = it }
     }
@@ -218,6 +319,10 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
                 .padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (buscando) {
+                CabeceraBusqueda(consultaBusqueda, { consultaBusqueda = it }, onCerrar = { buscando = false }, modifier = Modifier.weight(1f))
+                return@Row
+            }
             IconButton(onClick = onVolver) { Icon(Iconos.Volver, contentDescription = "Volver") }
             Avatar(nombre, 40.dp)
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
@@ -229,12 +334,31 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
                     }
                 }
             }
+            IconButton(onClick = { consultaBusqueda = ""; buscando = true }) {
+                Icon(Iconos.Buscar, contentDescription = "Buscar en la conversación")
+            }
         }
 
+        if (buscando) {
+            PanelBusqueda(
+                cliente = cliente,
+                idSala = idSala,
+                consulta = consultaBusqueda,
+                onElegir = { evento ->
+                    buscando = false
+                    aviso = null
+                    objetivo = evento
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
+            )
+            return@Column
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             state = lista,
             reverseLayout = true,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
         ) {
             items(mensajes.size, key = { mensajes[it].eventId.full }) { i ->
@@ -273,13 +397,34 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
                         },
                         onIrACita = { id ->
                             val indice = mensajes.indexOfFirst { it.eventId == id }
-                            if (indice >= 0) ambito.launch { lista.animateScrollToItem(indice) }
+                            if (indice >= 0) ambito.launch { lista.animateScrollToItem(indice) } else objetivo = id
                         },
+                        resaltado = resaltado == e.eventId,
                     )
                 }
             }
         }
 
+            // Botón para volver al último mensaje cuando se ha subido por el historial.
+            if (lejosDelFinal) {
+                SmallFloatingActionButton(
+                    onClick = { ambito.launch { lista.animateScrollToItem(0) } },
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 12.dp),
+                ) { Icon(Iconos.Abajo, contentDescription = "Ir al último mensaje") }
+            }
+        }
+
+        if (objetivo != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text("Buscando el mensaje en el historial…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         if (enviandoImagenes > 0) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
@@ -303,6 +448,13 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
         }
         respondiendo?.let { citado ->
             BarraRespuesta(cliente, idSala, citado) { respondiendo = null }
+        }
+        if (consultaArroba != null) {
+            SugerenciasMencion(sugeridos) { m ->
+                val (nuevo, cursor) = insertarMencion(campo.text, campo.selection.start, consultaArroba.first, m.name)
+                campo = TextFieldValue(nuevo, TextRange(cursor))
+                menciones += Mencion(m.name, m.userId.full)
+            }
         }
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
@@ -330,8 +482,8 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
                 }
             }
             TextField(
-                value = texto,
-                onValueChange = { texto = it },
+                value = campo,
+                onValueChange = { campo = it },
                 placeholder = { Text("Mensaje") },
                 maxLines = 5,
                 shape = RoundedCornerShape(24.dp),
@@ -344,16 +496,18 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
             )
             FilledIconButton(
                 onClick = {
-                    val cuerpo = texto.trim()
+                    val cuerpo = campo.text.trim()
                     if (cuerpo.isNotEmpty()) {
-                        texto = ""
+                        campo = TextFieldValue("")
                         val citado = respondiendo
                         respondiendo = null
-                        Conversaciones.enviarTexto(cliente, idSala, cuerpo, citado)
+                        bajarAlPropio = true
+                        Conversaciones.enviarTexto(cliente, idSala, cuerpo, menciones.toList(), citado)
+                        menciones.clear()
                         ambito.launch { lista.scrollToItem(0) }
                     }
                 },
-                enabled = texto.isNotBlank(),
+                enabled = campo.text.isNotBlank(),
                 modifier = Modifier.size(48.dp),
             ) { Icon(Iconos.Enviar, contentDescription = "Enviar") }
         }
@@ -390,6 +544,7 @@ private fun Burbuja(
     onGuardarArchivo: (RoomMessageEventContent.FileBased) -> Unit,
     onResponder: () -> Unit,
     onIrACita: (EventId) -> Unit,
+    resaltado: Boolean = false,
 ) {
     val colores = MaterialTheme.colorScheme
     val contenido = evento.content
@@ -409,6 +564,19 @@ private fun Burbuja(
     val fondo = if (propio) colores.primaryContainer else colores.surfaceContainerHigh
     val tinta = if (propio) colores.onPrimaryContainer else colores.onSurface
     val forma = if (propio) RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp) else RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp)
+    val abrirEnlace = LocalUriHandler.current
+    val coloresTexto = ColoresTexto(
+        enlace = if (propio) colores.onPrimaryContainer else colores.primary,
+        mencion = if (propio) colores.onPrimaryContainer else colores.primary,
+        fondoMencion = (if (propio) colores.onPrimaryContainer else colores.primary).copy(alpha = 0.16f),
+        propia = colores.onTertiary,
+        fondoPropia = colores.tertiary,
+    )
+    val contenidoTexto = contenido?.getOrNull() as? RoomMessageEventContent
+    val enriquecido = remember(contenidoTexto, cuerpo, aviso, coloresTexto) {
+        if (aviso || contenidoTexto == null) AnnotatedString(cuerpo)
+        else textoMensaje(contenidoTexto, cuerpo, cliente.userId.full, coloresTexto) { url -> runCatching { abrirEnlace.openUri(url) } }
+    }
 
     // Deslizar hacia la derecha para responder.
     val densidad = LocalDensity.current
@@ -487,7 +655,9 @@ private fun Burbuja(
                 return@Column
             }
             Column(
-                Modifier.widthIn(max = anchoMaximo).background(fondo, forma).padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                Modifier.widthIn(max = anchoMaximo)
+                    .then(if (resaltado) Modifier.border(2.dp, colores.tertiary, forma) else Modifier)
+                    .background(fondo, forma).padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
             ) {
                 if (idCitado != null) Cita(cliente, idSala, idCitado, tinta) { onIrACita(idCitado) }
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -496,7 +666,7 @@ private fun Burbuja(
                         Spacer(Modifier.size(6.dp))
                     }
                     TextoConHora(
-                        texto = cuerpo,
+                        texto = enriquecido,
                         estilo = estiloMensaje(),
                         color = if (aviso) tinta.copy(alpha = 0.7f) else tinta,
                         cursiva = aviso,
@@ -511,7 +681,7 @@ private fun Burbuja(
 
 /** Texto con la hora al final de la última línea si cabe; si no, debajo a la derecha (como en WhatsApp). */
 @Composable
-private fun TextoConHora(texto: String, estilo: TextStyle, color: Color, cursiva: Boolean, hora: String, colorHora: Color) {
+private fun TextoConHora(texto: AnnotatedString, estilo: TextStyle, color: Color, cursiva: Boolean, hora: String, colorHora: Color) {
     val disposicion = remember { arrayOfNulls<TextLayoutResult>(1) }
     Layout(
         content = {

@@ -77,6 +77,7 @@ class Sesion(private val app: Context) {
                     .fold(
                         onSuccess = {
                             Avisos.programar(app)
+                            Indice.escuchar(app, it)
                             EstadoSesion.Activa(it)
                         },
                         onFailure = {
@@ -113,6 +114,7 @@ class Sesion(private val app: Context) {
                 onSuccess = {
                     prefs.edit().putBoolean(INICIADA, true).commit()
                     Avisos.programar(app)
+                    Indice.escuchar(app, it)
                     _estado.value = EstadoSesion.Activa(it)
                     null
                 },
@@ -133,6 +135,7 @@ class Sesion(private val app: Context) {
         }
         Avisos.retirarTodo(app)
         Conversaciones.vaciar()
+        Indice.borrar(app)
         Imagenes.vaciar()
         Archivos.borrarCopias(app)
         borrarDatosLocales()

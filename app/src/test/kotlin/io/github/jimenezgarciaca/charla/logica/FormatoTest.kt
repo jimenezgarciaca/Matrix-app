@@ -291,3 +291,100 @@ class ArchivosTest {
         assertEquals(listOf("viejo"), seleccionarParaBorrar(f, ahora, 30 * dia, 1000).map { it.nombre })
     }
 }
+
+class MensajesTest {
+    @Test
+    fun textoSinFormatoNoGeneraHtml() {
+        val s = prepararSaliente("Hola, mira https://example.com/a.", emptyList())
+        assertNull(s.html)
+        assertEquals("Hola, mira https://example.com/a.", s.cuerpo)
+    }
+
+    @Test
+    fun negritaCursivaYEnlace() {
+        val s = prepararSaliente("**ya** está *hecho* y _bien_, ver [carta](https://example.com/c)", emptyList())
+        assertEquals(
+            "<strong>ya</strong> está <em>hecho</em> y <em>bien</em>, ver <a href=\"https://example.com/c\">carta</a>",
+            s.html,
+        )
+    }
+
+    @Test
+    fun seEscapaElHtmlDelUsuario() {
+        val s = prepararSaliente("**<script>** & \"x\"", emptyList())
+        assertEquals("<strong>&lt;script&gt;</strong> &amp; &quot;x&quot;", s.html)
+    }
+
+    @Test
+    fun noSeTomanComoCursivaLosGuionesDeUnaPalabra() {
+        assertNull(prepararSaliente("nombre_de_fichero y 2*3*4", emptyList()).html)
+    }
+
+    @Test
+    fun mencionesConEnlaceYUsuarios() {
+        val s = prepararSaliente("Se lo digo a Marta y a Martín", listOf(Mencion("Marta", "@marta:example.com")))
+        assertEquals(setOf("@marta:example.com"), s.mencionados)
+        assertEquals("Se lo digo a <a href=\"https://matrix.to/#/@marta:example.com\">Marta</a> y a Martín", s.html)
+        val borrada = prepararSaliente("Ya no la menciono", listOf(Mencion("Marta", "@marta:example.com")))
+        assertNull(borrada.html)
+        assertTrue(borrada.mencionados.isEmpty())
+    }
+
+    @Test
+    fun saltosDeLineaEnElHtml() {
+        assertEquals("<strong>a</strong><br>b", prepararSaliente("**a**\nb", emptyList()).html)
+    }
+
+    @Test
+    fun htmlRecibidoSinCitaNiImagenes() {
+        assertEquals("<b>hola</b>", prepararHtmlRecibido("<mx-reply><blockquote>x</blockquote></mx-reply><img src=\"mxc://a/b\"><b>hola</b>"))
+        assertNull(prepararHtmlRecibido("<mx-reply>solo cita</mx-reply>"))
+        assertNull(prepararHtmlRecibido("x".repeat(30_000)))
+    }
+
+    @Test
+    fun enlacesDeMencionYAbribles() {
+        assertEquals("@ana:example.com", usuarioDeEnlace("https://matrix.to/#/%40ana%3Aexample.com"))
+        assertEquals("@ana:example.com", usuarioDeEnlace("https://matrix.to/#/@ana:example.com"))
+        assertNull(usuarioDeEnlace("https://matrix.to/#/!sala:example.com"))
+        assertTrue(enlaceAbrible("https://example.com"))
+        assertTrue(enlaceAbrible("mailto:a@example.com"))
+        assertFalse(enlaceAbrible("javascript:alert(1)"))
+        assertFalse(enlaceAbrible("http://example.com"))
+    }
+
+    @Test
+    fun consultaEInsercionDeMencion() {
+        assertEquals(13 to "Ma", consultaMencion("Se lo digo a @Ma", 16))
+        assertNull(consultaMencion("correo@example.com", 18))
+        assertEquals(0 to "", consultaMencion("@", 1))
+        val (texto, cursor) = insertarMencion("Hola @Ma, qué tal", 8, 5, "Marta")
+        assertEquals("Hola Marta , qué tal", texto)
+        assertEquals(11, cursor)
+    }
+
+    @Test
+    fun busquedaPlegadaYPatron() {
+        assertEquals("cancion reunion", plegar("Canción REUNIÓN"))
+        assertEquals(listOf("reunion", "lunes"), palabrasConsulta("  Reunión  lunes "))
+        assertEquals("%50\\%\\_a\\\\b%", patronLike("50%_a\\b"))
+    }
+
+    @Test
+    fun fragmentoConCoincidencia() {
+        val (t, r) = fragmento("El restaurante del puerto cierra los lunes", listOf("puerto"))
+        assertEquals("El restaurante del puerto cierra los lunes", t)
+        assertEquals("puerto", t.substring(r!!.first, r.last + 1))
+        val largo = "a ".repeat(100) + "objetivo" + " b".repeat(100)
+        val (t2, r2) = fragmento(largo, listOf("objetivo"), ancho = 40)
+        assertTrue(t2.startsWith("…") && t2.endsWith("…"))
+        assertEquals("objetivo", t2.substring(r2!!.first, r2.last + 1))
+    }
+
+    @Test
+    fun direccionesSoloHttps() {
+        val d = direcciones("ver https://example.com/x, y http://example.org")
+        assertEquals(1, d.size)
+        assertEquals("https://example.com/x", d[0].second)
+    }
+}

@@ -1,5 +1,26 @@
 # Cambios
 
+## 0.7.3
+
+- Solo se baja al final por un mensaje propio si se ha enviado desde esta conversación en Charla; los enviados desde otro dispositivo, o en una sala con uno mismo, se tratan como recibidos.
+
+## 0.7.2
+
+- Un mensaje recibido ya no baja la conversación si se está leyendo el historial (con imágenes grandes, dos mensajes más arriba se tomaba como estar al final).
+
+## 0.7.1
+
+- Botón para bajar al último mensaje cuando se ha subido por el historial.
+- Al enviar o recibir estando al final, la conversación baja hasta el mensaje nuevo (antes quedaba tapado por el campo de texto).
+
+## 0.7.0
+
+- Menciones: al escribir @ se proponen los miembros de la sala; el mencionado recibe aviso.
+- Formato al escribir: **negrita**, *cursiva* o _cursiva_ y [texto](https://…).
+- Formato recibido (negrita, cursiva, enlaces, listas) y menciones resaltadas; direcciones enlazadas.
+- Buscador de mensajes en cada conversación y en la lista de salas, con índice local cifrado y descarga del historial anterior por sala.
+- Al tocar una cita o un resultado se carga el historial hasta el mensaje.
+
 ## 0.6.0
 
 - Enviar archivos (PDF, documentos…) desde el botón de adjuntar, hasta 50 MB o el límite del servidor si es menor.

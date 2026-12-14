@@ -1,5 +1,12 @@
 package io.github.jimenezgarciaca.charla.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import de.connect2x.trixnity.core.model.EventId
+import io.github.jimenezgarciaca.charla.datos.Indice
+import io.github.jimenezgarciaca.charla.datos.Resultado
+import io.github.jimenezgarciaca.charla.logica.palabrasConsulta
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +80,7 @@ import kotlinx.coroutines.flow.map
 fun PantallaSalas(
     cliente: MatrixClient,
     onAbrir: (RoomId) -> Unit,
+    onAbrirMensaje: (RoomId, EventId) -> Unit,
     onVerificar: () -> Unit,
     onCerrarSesion: () -> Unit,
 ) {
@@ -87,6 +95,20 @@ fun PantallaSalas(
         .filter { it.membership == Membership.JOIN }
         .sortedByDescending { it.lastRelevantEventTimestamp }
 
+    // Búsqueda general de mensajes en el índice local, además del filtro de salas por nombre.
+    val context = LocalContext.current
+    val version by Indice.version.collectAsState()
+    var resultados by remember { mutableStateOf<List<Resultado>>(emptyList()) }
+    LaunchedEffect(buscando, consulta, version) {
+        if (!buscando) {
+            resultados = emptyList()
+            return@LaunchedEffect
+        }
+        delay(250)
+        resultados = Indice.buscar(context, consulta, null)
+    }
+    val palabras = palabrasConsulta(consulta)
+
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
@@ -96,7 +118,7 @@ fun PantallaSalas(
                 TextField(
                     value = consulta,
                     onValueChange = { consulta = it },
-                    placeholder = { Text("Buscar salas") },
+                    placeholder = { Text("Buscar salas y mensajes") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     shape = RoundedCornerShape(28.dp),
@@ -140,6 +162,21 @@ fun PantallaSalas(
             LazyColumn(Modifier.fillMaxSize()) {
                 items(visibles, key = { it.roomId.full }) { sala ->
                     FilaSala(cliente, sala, consulta, onAbrir)
+                }
+                if (resultados.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Mensajes",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
+                        )
+                    }
+                    items(resultados, key = { "m:" + it.sala.full + it.evento.full }) { r ->
+                        val sala = visibles.firstOrNull { it.roomId == r.sala }
+                        val nombre = sala?.let { nombreSala(cliente, it) } ?: ""
+                        FilaResultado(cliente, r, palabras, sala = nombre) { onAbrirMensaje(r.sala, r.evento) }
+                    }
                 }
             }
         }

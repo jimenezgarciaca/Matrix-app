@@ -1,5 +1,6 @@
 package io.github.jimenezgarciaca.charla.ui
 
+import androidx.compose.runtime.remember
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
@@ -61,6 +62,9 @@ private const val IMAGEN = "imagen:"
 @Composable
 private fun Principal(cliente: MatrixClient, sesion: Sesion) {
     var pantalla by rememberSaveable { mutableStateOf(SALAS) }
+    // Mensaje al que ir al abrir una sala desde la búsqueda general.
+    var salto by remember { mutableStateOf<EventId?>(null) }
+    LaunchedEffect(pantalla) { if (!pantalla.startsWith(SALA)) salto = null }
     val ambito = rememberCoroutineScope()
 
     // Permiso de notificaciones (Android 13+). Si se deniega, la app funciona sin avisos.
@@ -102,10 +106,15 @@ private fun Principal(cliente: MatrixClient, sesion: Sesion) {
             idSala = RoomId(pantalla.removePrefix(SALA)),
             onVolver = volver,
             onAbrirImagen = { evento -> pantalla = IMAGEN + pantalla.removePrefix(SALA) + "|" + evento.full },
+            saltarA = salto,
         )
         else -> PantallaSalas(
             cliente = cliente,
             onAbrir = { pantalla = SALA + it.full },
+            onAbrirMensaje = { sala, evento ->
+                salto = evento
+                pantalla = SALA + sala.full
+            },
             onVerificar = { pantalla = VERIFICAR },
             onCerrarSesion = { ambito.launch { sesion.salir() } },
         )
