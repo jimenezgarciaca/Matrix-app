@@ -1,27 +1,24 @@
 package io.github.jimenezgarciaca.charla.ui
 
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import de.connect2x.trixnity.core.model.EventId
-import io.github.jimenezgarciaca.charla.datos.Avisos
-import io.github.jimenezgarciaca.charla.datos.Imagenes
-import io.github.jimenezgarciaca.charla.logica.proporcion
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -34,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,63 +43,132 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.connect2x.trixnity.client.MatrixClient
 import de.connect2x.trixnity.client.flatten
 import de.connect2x.trixnity.client.room
-import de.connect2x.trixnity.client.room.message.text
 import de.connect2x.trixnity.client.room.toFlowList
 import de.connect2x.trixnity.client.store.TimelineEvent
 import de.connect2x.trixnity.client.store.eventId
 import de.connect2x.trixnity.client.store.isEncrypted
+import de.connect2x.trixnity.client.store.isReplacing
 import de.connect2x.trixnity.client.store.originTimestamp
+import de.connect2x.trixnity.client.store.relatesTo
 import de.connect2x.trixnity.client.store.sender
+import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.events.ClientEvent
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
+import io.github.jimenezgarciaca.charla.datos.Avisos
+import io.github.jimenezgarciaca.charla.datos.Conversaciones
+import io.github.jimenezgarciaca.charla.datos.Imagenes
+import io.github.jimenezgarciaca.charla.logica.TOPE_DESLIZAR_DP
+import io.github.jimenezgarciaca.charla.logica.UMBRAL_RESPONDER_DP
+import io.github.jimenezgarciaca.charla.logica.combinarConGuardada
+import io.github.jimenezgarciaca.charla.logica.desplazamientoDeslizar
+import io.github.jimenezgarciaca.charla.logica.extractoCita
 import io.github.jimenezgarciaca.charla.logica.horaMensaje
 import io.github.jimenezgarciaca.charla.logica.parteLocal
+import io.github.jimenezgarciaca.charla.logica.proporcion
+import io.github.jimenezgarciaca.charla.logica.quitarCitaHeredada
 import io.github.jimenezgarciaca.charla.logica.separadorDia
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val PAGINA = 40
 
+/** Texto de los mensajes: algo más compacto que bodyLarge (interlineado 21 en vez de 24, sin espaciado extra). */
+@Composable
+private fun estiloMensaje(): TextStyle =
+    MaterialTheme.typography.bodyLarge.copy(lineHeight = 21.sp, letterSpacing = 0.1.sp)
+
+/** El mensaje es un texto o imagen que se muestra (no reacciones, ediciones ni mensajes borrados). */
+private fun seMuestra(e: TimelineEvent): Boolean {
+    if (e.event !is ClientEvent.RoomEvent.MessageEvent<*> || e.isReplacing) return false
+    val c = e.content ?: return true // aún cifrado
+    return c.isFailure || c.getOrNull() is RoomMessageEventContent
+}
+
+/** Identificador del mensaje al que responde [e], si responde a alguno. */
+private fun idRespuesta(e: TimelineEvent): EventId? =
+    e.relatesTo?.replyTo?.eventId
+        ?: (e.content?.getOrNull() as? RoomMessageEventContent)?.relatesTo?.replyTo?.eventId
+
+@OptIn(FlowPreview::class)
 @Composable
 fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> Unit, onAbrirImagen: (EventId) -> Unit) {
     val sala by remember(idSala) { cliente.room.getById(idSala) }.collectAsState(null)
     val maximo = remember(idSala) { MutableStateFlow(PAGINA) }
+    // Lo mostrado la última vez que se abrió esta sala: aparece al instante mientras Trixnity relee la base de datos.
+    val guardada = remember(idSala) { Conversaciones.guardada(idSala) }
     val eventos by remember(idSala) {
         cliente.room.getLastTimelineEvents(idSala) { fetchSize = PAGINA.toLong() }
             .toFlowList(maximo)
             .flatten()
-    }.collectAsState(emptyList())
+            // Sin nada guardado (primera apertura), se espera a que la lista deje de crecer para pintarla de una vez.
+            .debounce { if (guardada.isEmpty()) 300L else 0L }
+            .map { nuevos ->
+                combinarConGuardada(nuevos, guardada, { it.eventId.full }) { n, g -> if (n.content == null && g.content != null) g else n }
+            }
+    }.collectAsState(guardada)
+    LaunchedEffect(idSala, eventos) { Conversaciones.guardar(idSala, eventos) }
 
-    // Solo mensajes: los cambios de estado (miembros, nombre, cifrado…) no se muestran.
-    val mensajes = eventos.filter { it.event is ClientEvent.RoomEvent.MessageEvent<*> }
+    val mensajes = eventos.filter(::seMuestra)
     val lista = rememberLazyListState()
     val ambito = rememberCoroutineScope()
     var texto by rememberSaveable(idSala) { mutableStateOf("") }
+    var respondiendo by remember(idSala) { mutableStateOf<TimelineEvent?>(null) }
+    val foco = remember { FocusRequester() }
+    val teclado = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     val enviandoImagenes by Imagenes.enviando.collectAsState()
     var errorImagen by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(idSala) { Avisos.quitar(context, idSala) }
+    BackHandler(enabled = respondiendo != null) { respondiendo = null }
     val selector = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) Imagenes.enviar(context, cliente, idSala, uri) { errorImagen = it }
     }
@@ -116,12 +183,13 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
     // Marca como leído el último mensaje mostrado.
     val ultimoId = mensajes.firstOrNull()?.eventId
     LaunchedEffect(ultimoId) {
-        if (ultimoId != null) cliente.api.room.setReadMarkers(idSala, fullyRead = ultimoId, read = ultimoId)
+        if (ultimoId != null) runCatching { cliente.api.room.setReadMarkers(idSala, fullyRead = ultimoId, read = ultimoId) }
     }
 
     val nombre = sala?.let { nombreSala(cliente, it) } ?: ""
     val zona = ZoneId.systemDefault()
     val hoy = LocalDate.now(zona)
+    val anchoMaximo = (LocalConfiguration.current.screenWidthDp * 0.85f).dp
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
@@ -146,7 +214,7 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
             state = lista,
             reverseLayout = true,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
         ) {
             items(mensajes.size, key = { mensajes[it].eventId.full }) { i ->
                 val e = mensajes[i]
@@ -162,8 +230,19 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
                         evento = e,
                         propio = e.sender == cliente.userId,
                         mostrarAutor = primeroDelGrupo && sala?.isDirect != true,
+                        separado = primeroDelGrupo,
                         hora = horaMensaje(Instant.ofEpochMilli(e.originTimestamp), zona),
+                        anchoMaximo = anchoMaximo,
                         onAbrirImagen = onAbrirImagen,
+                        onResponder = {
+                            respondiendo = e
+                            foco.requestFocus()
+                            teclado?.show()
+                        },
+                        onIrACita = { id ->
+                            val indice = mensajes.indexOfFirst { it.eventId == id }
+                            if (indice >= 0) ambito.launch { lista.animateScrollToItem(indice) }
+                        },
                     )
                 }
             }
@@ -187,8 +266,11 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
         }
+        respondiendo?.let { citado ->
+            BarraRespuesta(cliente, idSala, citado) { respondiendo = null }
+        }
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -210,17 +292,17 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
                 ),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).focusRequester(foco),
             )
             FilledIconButton(
                 onClick = {
                     val cuerpo = texto.trim()
                     if (cuerpo.isNotEmpty()) {
                         texto = ""
-                        ambito.launch {
-                            cliente.room.sendMessage(idSala) { text(cuerpo) }
-                            lista.scrollToItem(0)
-                        }
+                        val citado = respondiendo
+                        respondiendo = null
+                        Conversaciones.enviarTexto(cliente, idSala, cuerpo, citado)
+                        ambito.launch { lista.scrollToItem(0) }
                     }
                 },
                 enabled = texto.isNotBlank(),
@@ -232,13 +314,13 @@ fun PantallaConversacion(cliente: MatrixClient, idSala: RoomId, onVolver: () -> 
 
 @Composable
 private fun SeparadorDia(texto: String) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
         Text(
             texto,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .padding(horizontal = 12.dp, vertical = 3.dp),
         )
     }
 }
@@ -250,65 +332,216 @@ private fun Burbuja(
     evento: TimelineEvent,
     propio: Boolean,
     mostrarAutor: Boolean,
+    separado: Boolean,
     hora: String,
+    anchoMaximo: Dp,
     onAbrirImagen: (EventId) -> Unit,
+    onResponder: () -> Unit,
+    onIrACita: (EventId) -> Unit,
 ) {
     val colores = MaterialTheme.colorScheme
     val contenido = evento.content
     val imagen = contenido?.getOrNull() as? RoomMessageEventContent.FileBased.Image
+    val idCitado = idRespuesta(evento)
     val (cuerpo, aviso) = when {
         contenido == null && evento.isEncrypted -> "Descifrando…" to true
         contenido == null -> "" to true
         contenido.isFailure -> "Esperando la clave para descifrar" to true
         else -> when (val c = contenido.getOrNull()) {
             is RoomMessageEventContent.FileBased.Image -> "" to false
-            is RoomMessageEventContent -> c.body to false
+            is RoomMessageEventContent -> (if (idCitado != null) quitarCitaHeredada(c.body) else c.body) to false
             else -> "Mensaje no compatible" to true
         }
     }
-    val fondo = if (propio) colores.primary else colores.surfaceContainerHigh
-    val tinta = if (propio) colores.onPrimary else colores.onSurface
-    val forma = if (propio) RoundedCornerShape(20.dp, 4.dp, 20.dp, 20.dp) else RoundedCornerShape(4.dp, 20.dp, 20.dp, 20.dp)
+    val fondo = if (propio) colores.primaryContainer else colores.surfaceContainerHigh
+    val tinta = if (propio) colores.onPrimaryContainer else colores.onSurface
+    val forma = if (propio) RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp) else RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp)
 
-    Column(
-        Modifier.fillMaxWidth().padding(top = if (mostrarAutor) 8.dp else 2.dp),
-        horizontalAlignment = if (propio) Alignment.End else Alignment.Start,
+    // Deslizar hacia la derecha para responder.
+    val densidad = LocalDensity.current
+    val umbral = with(densidad) { UMBRAL_RESPONDER_DP.dp.toPx() }
+    val tope = with(densidad) { TOPE_DESLIZAR_DP.dp.toPx() }
+    val haptica = LocalHapticFeedback.current
+    val responder by rememberUpdatedState(onResponder)
+    var arrastre by remember { mutableFloatStateOf(0f) }
+    var arrastrando by remember { mutableStateOf(false) }
+    val desplazamiento by animateFloatAsState(
+        targetValue = if (arrastrando) desplazamientoDeslizar(arrastre, umbral, tope) else 0f,
+        animationSpec = if (arrastrando) snap() else spring(),
+        label = "deslizar",
+    )
+
+    Box(
+        Modifier.fillMaxWidth().padding(top = if (separado) 6.dp else 2.dp)
+            .pointerInput(evento.eventId) {
+                detectHorizontalDragGestures(
+                    onDragStart = { arrastrando = true; arrastre = 0f },
+                    onDragEnd = {
+                        if (arrastre >= umbral) responder()
+                        arrastrando = false
+                        arrastre = 0f
+                    },
+                    onDragCancel = { arrastrando = false; arrastre = 0f },
+                ) { cambio, dx ->
+                    val antes = arrastre
+                    arrastre = (arrastre + dx).coerceAtLeast(0f)
+                    if (antes < umbral && arrastre >= umbral) haptica.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (arrastre > 0f) cambio.consume()
+                }
+            },
     ) {
-        if (mostrarAutor && !propio) {
-            val autor by remember(idSala, evento.sender) { nombreUsuario(cliente, idSala, evento.sender) }
-                .collectAsState(parteLocal(evento.sender.full))
-            Text(
-                autor,
-                style = MaterialTheme.typography.labelMedium,
-                color = colores.tertiary,
-                modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
+        if (desplazamiento > 0f) {
+            Icon(
+                Iconos.Responder,
+                contentDescription = null,
+                tint = colores.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterStart)
+                    .graphicsLayer { alpha = (desplazamiento / umbral).coerceIn(0f, 1f) }
+                    .size(28.dp)
+                    .background(colores.surfaceContainerHigh, RoundedCornerShape(14.dp)).padding(5.dp),
             )
         }
-        if (imagen != null) {
-            BurbujaImagen(cliente, evento, imagen, hora, forma) { onAbrirImagen(evento.eventId) }
-            return@Column
-        }
-        Row(
-            Modifier.widthIn(max = 300.dp).background(fondo, forma).padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Bottom,
+        Column(
+            Modifier.fillMaxWidth().graphicsLayer { translationX = desplazamiento },
+            horizontalAlignment = if (propio) Alignment.End else Alignment.Start,
         ) {
-            if (aviso && evento.isEncrypted) {
-                Icon(Iconos.Candado, contentDescription = null, tint = tinta.copy(alpha = 0.7f), modifier = Modifier.size(14.dp).padding(end = 2.dp))
-                Spacer(Modifier.size(6.dp))
+            if (mostrarAutor && !propio) {
+                val autor by remember(idSala, evento.sender) { nombreUsuario(cliente, idSala, evento.sender) }
+                    .collectAsState(parteLocal(evento.sender.full))
+                Text(
+                    autor,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colores.tertiary,
+                    modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
+                )
             }
-            Text(
-                cuerpo,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (aviso) tinta.copy(alpha = 0.7f) else tinta,
-                fontStyle = if (aviso) FontStyle.Italic else FontStyle.Normal,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Spacer(Modifier.size(8.dp))
-            Text(hora, style = MaterialTheme.typography.labelSmall, color = tinta.copy(alpha = 0.7f))
+            if (imagen != null) {
+                BurbujaImagen(cliente, evento, imagen, hora, forma) { onAbrirImagen(evento.eventId) }
+                return@Column
+            }
+            Column(
+                Modifier.widthIn(max = anchoMaximo).background(fondo, forma).padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+            ) {
+                if (idCitado != null) Cita(cliente, idSala, idCitado, tinta) { onIrACita(idCitado) }
+                Row(verticalAlignment = Alignment.Bottom) {
+                    if (aviso && evento.isEncrypted) {
+                        Icon(Iconos.Candado, contentDescription = null, tint = tinta.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 4.dp).size(14.dp))
+                        Spacer(Modifier.size(6.dp))
+                    }
+                    TextoConHora(
+                        texto = cuerpo,
+                        estilo = estiloMensaje(),
+                        color = if (aviso) tinta.copy(alpha = 0.7f) else tinta,
+                        cursiva = aviso,
+                        hora = hora,
+                        colorHora = tinta.copy(alpha = 0.7f),
+                    )
+                }
+            }
         }
     }
 }
 
+/** Texto con la hora al final de la última línea si cabe; si no, debajo a la derecha (como en WhatsApp). */
+@Composable
+private fun TextoConHora(texto: String, estilo: TextStyle, color: Color, cursiva: Boolean, hora: String, colorHora: Color) {
+    val disposicion = remember { arrayOfNulls<TextLayoutResult>(1) }
+    Layout(
+        content = {
+            Text(
+                texto,
+                style = estilo,
+                color = color,
+                fontStyle = if (cursiva) FontStyle.Italic else FontStyle.Normal,
+                onTextLayout = { disposicion[0] = it },
+            )
+            Text(hora, style = MaterialTheme.typography.labelSmall, color = colorHora, maxLines = 1)
+        },
+    ) { medibles, restricciones ->
+        val cuerpo = medibles[0].measure(restricciones.copy(minWidth = 0))
+        val marca = medibles[1].measure(Constraints())
+        val hueco = 8.dp.roundToPx()
+        val d = disposicion[0]
+        val ultimaLinea = if (d == null || d.lineCount == 0) cuerpo.width
+        else (d.getLineRight(d.lineCount - 1) - d.getLineLeft(d.lineCount - 1)).roundToInt()
+        val maximoAncho = if (restricciones.hasBoundedWidth) restricciones.maxWidth else Int.MAX_VALUE
+        val cabe = ultimaLinea + hueco + marca.width <= maximoAncho
+        val ancho = (if (cabe) maxOf(cuerpo.width, ultimaLinea + hueco + marca.width) else maxOf(cuerpo.width, marca.width))
+            .coerceIn(restricciones.minWidth, maximoAncho)
+        val alto = if (cabe) maxOf(cuerpo.height, marca.height) else cuerpo.height + marca.height
+        layout(ancho, alto) {
+            cuerpo.place(0, 0)
+            marca.place(ancho - marca.width, alto - marca.height)
+        }
+    }
+}
+
+/** Mensaje citado dentro de una respuesta. Al tocarlo se va a él si está cargado. */
+@Composable
+private fun Cita(cliente: MatrixClient, idSala: RoomId, idCitado: EventId, tinta: Color, onTocar: () -> Unit) {
+    val citado by remember(idSala, idCitado) {
+        cliente.room.getTimelineEvent(idSala, idCitado) {
+            fetchTimeout = 5.seconds
+            decryptionTimeout = 10.seconds
+        }
+    }.collectAsState(null)
+    val e = citado
+    val autor = when {
+        e == null -> ""
+        e.sender == cliente.userId -> "Tú"
+        else -> remember(idSala, e.sender) { nombreUsuario(cliente, idSala, e.sender) }
+            .collectAsState(parteLocal(e.sender.full)).value
+    }
+    val texto = if (e == null) "Mensaje no disponible" else extractoCita(textoResumen(e))
+    val fondoCita = if (isSystemInDarkTheme()) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.6f)
+    Column(
+        Modifier.padding(top = 2.dp, bottom = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(fondoCita)
+            .clickable(onClickLabel = "Ir al mensaje citado", onClick = onTocar)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        if (autor.isNotEmpty()) {
+            Text(autor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.tertiary, maxLines = 1)
+        }
+        Text(
+            texto,
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 18.sp),
+            color = tinta.copy(alpha = 0.8f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Barra sobre el campo de texto con el mensaje al que se va a responder. */
+@Composable
+private fun BarraRespuesta(cliente: MatrixClient, idSala: RoomId, citado: TimelineEvent, onCancelar: () -> Unit) {
+    val colores = MaterialTheme.colorScheme
+    val autor = if (citado.sender == cliente.userId) "ti" else remember(idSala, citado.sender) {
+        nombreUsuario(cliente, idSala, citado.sender)
+    }.collectAsState(parteLocal(citado.sender.full)).value
+    Row(
+        Modifier.fillMaxWidth().padding(start = 56.dp, end = 12.dp, top = 4.dp)
+            .background(colores.surfaceContainer, RoundedCornerShape(16.dp))
+            .padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Iconos.Responder, contentDescription = null, tint = colores.tertiary, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Respondiendo a $autor", style = MaterialTheme.typography.labelMedium, color = colores.tertiary, maxLines = 1)
+            Text(
+                extractoCita(textoResumen(citado)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colores.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onCancelar) { Icon(Iconos.Cerrar, contentDescription = "Cancelar respuesta", modifier = Modifier.size(20.dp)) }
+    }
+}
 
 @Composable
 private fun BurbujaImagen(

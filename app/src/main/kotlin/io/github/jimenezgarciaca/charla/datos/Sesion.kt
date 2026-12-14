@@ -132,6 +132,7 @@ class Sesion(private val app: Context) {
             runCatching { cliente.closeSuspending() }
         }
         Avisos.retirarTodo(app)
+        Conversaciones.vaciar()
         borrarDatosLocales()
         prefs.edit().clear().commit()
         _estado.value = EstadoSesion.SinSesion
