@@ -889,7 +889,7 @@ private fun BurbujaImagen(
     imagen: RoomMessageEventContent.FileBased.Image,
     hora: String,
     forma: RoundedCornerShape,
-    estado: EstadoEnvio?,
+    envio: EstadoEnvio?,
     onAbrir: () -> Unit,
 ) {
     val clave = evento.eventId.full
@@ -920,7 +920,7 @@ private fun BurbujaImagen(
         }
         Pie(
             hora,
-            estado,
+            envio,
             Color.White,
             Modifier.align(Alignment.BottomEnd).padding(6.dp)
                 .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
