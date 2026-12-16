@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.8.1
+
+- Aviso «Sin conexión a internet» o «Sin conexión con el servidor» bajo la cabecera, con el número de mensajes sin enviar en la conversación.
+
 ## 0.8.0
 
 - Marcas en los mensajes propios: una cuando el servidor lo ha recibido y dos cuando lo han leído todos los demás.

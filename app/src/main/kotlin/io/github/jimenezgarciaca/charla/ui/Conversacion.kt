@@ -379,6 +379,8 @@ fun PantallaConversacion(
             }
         }
 
+        AvisoConexion(cliente, pendientes.count { it.sentAt == null })
+
         if (buscando) {
             PanelBusqueda(
                 cliente = cliente,

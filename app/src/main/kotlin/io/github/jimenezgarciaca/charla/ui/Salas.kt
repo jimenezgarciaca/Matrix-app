@@ -158,6 +158,7 @@ fun PantallaSalas(
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (conectando) LinearProgressIndicator(Modifier.fillMaxSize())
         }
+        AvisoConexion(cliente)
 
         if (metodos is SelfVerificationMethods.CrossSigningEnabled) AvisoVerificacion(onVerificar)
 

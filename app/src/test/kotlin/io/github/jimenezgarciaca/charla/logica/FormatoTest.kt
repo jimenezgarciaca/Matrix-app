@@ -405,3 +405,16 @@ class LecturaTest {
         assertEquals(EstadoEnvio.ENVIADO, estadoEnvio(0, null))
     }
 }
+
+class ConexionTest {
+    @Test
+    fun estadoYTextoDelAviso() {
+        assertEquals(EstadoConexion.SIN_RED, estadoConexion(hayRed = false, falloSostenido = true))
+        assertEquals(EstadoConexion.SIN_SERVIDOR, estadoConexion(hayRed = true, falloSostenido = true))
+        assertEquals(EstadoConexion.CONECTADO, estadoConexion(hayRed = true, falloSostenido = false))
+        assertNull(textoConexion(EstadoConexion.CONECTADO, 3))
+        assertEquals("Sin conexión a internet", textoConexion(EstadoConexion.SIN_RED, 0))
+        assertEquals("Sin conexión a internet · 1 mensaje sin enviar", textoConexion(EstadoConexion.SIN_RED, 1))
+        assertEquals("Sin conexión con el servidor. Reintentando… · 2 mensajes sin enviar", textoConexion(EstadoConexion.SIN_SERVIDOR, 2))
+    }
+}
