@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.8.1
+
+- Aviso «Sin conexión a internet» o «Sin conexión con el servidor» bajo la cabecera, con el número de mensajes sin enviar en la conversación.
+
+## 0.8.0
+
+- Marcas en los mensajes propios: una cuando el servidor lo ha recibido y dos cuando lo han leído todos los demás.
+- Editar mensajes propios de texto desde la pulsación larga; los editados muestran «editado» y el buscador usa el texto nuevo.
+- Barra de carga mientras se sincroniza, se reconecta o se pide historial al servidor.
+
 ## 0.7.3
 
 - Solo se baja al final por un mensaje propio si se ha enviado desde esta conversación en Charla; los enviados desde otro dispositivo, o en una sala con uno mismo, se tratan como recibidos.
