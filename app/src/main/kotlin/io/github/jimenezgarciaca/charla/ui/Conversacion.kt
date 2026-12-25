@@ -130,6 +130,11 @@ import io.github.jimenezgarciaca.charla.datos.Archivos
 import io.github.jimenezgarciaca.charla.datos.Avisos
 import io.github.jimenezgarciaca.charla.datos.Conversaciones
 import io.github.jimenezgarciaca.charla.datos.Imagenes
+import io.github.jimenezgarciaca.charla.datos.Sesion
+import io.github.jimenezgarciaca.charla.logica.Diagnostico
+import android.os.SystemClock
+import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.flow.first
 import io.github.jimenezgarciaca.charla.logica.TOPE_DESLIZAR_DP
 import io.github.jimenezgarciaca.charla.logica.UMBRAL_RESPONDER_DP
 import io.github.jimenezgarciaca.charla.logica.combinarConGuardada
@@ -179,6 +184,7 @@ private fun idRespuesta(e: TimelineEvent): EventId? =
 @Composable
 fun PantallaConversacion(
     cliente: MatrixClient,
+    sesion: Sesion,
     idSala: RoomId,
     onVolver: () -> Unit,
     onAbrirImagen: (EventId) -> Unit,
@@ -204,6 +210,14 @@ fun PantallaConversacion(
     LaunchedEffect(idSala, eventos) { Indice.guardar(contexto, eventos) }
 
     val mensajes = eventos.filter(::seMuestra)
+    // Tiempo hasta ver los primeros mensajes, para el informe.
+    val apertura = remember(idSala) { SystemClock.elapsedRealtime() }
+    LaunchedEffect(idSala, mensajes.isNotEmpty()) {
+        if (mensajes.isNotEmpty()) {
+            val origen = if (guardada.isEmpty()) "en frío" else "desde memoria"
+            Diagnostico.anotar("Conversación $origen en ${SystemClock.elapsedRealtime() - apertura} ms (${mensajes.size})")
+        }
+    }
     val lista = rememberLazyListState()
     // «Al final» = el último mensaje a la vista, como mucho desplazado 48 dp. Se mira la posición y no solo el índice
     // porque una imagen ocupa casi la pantalla: dos mensajes más arriba ya puede ser estar leyendo el historial.
@@ -251,7 +265,12 @@ fun PantallaConversacion(
     var porGuardar by remember { mutableStateOf<Pair<String, RoomMessageEventContent.FileBased>?>(null) }
     // Archivos propios aún sin enviar del todo, con su progreso de subida.
     val pendientes by remember(idSala) { cliente.room.getOutbox(idSala).flatten() }.collectAsState(emptyList())
-    LaunchedEffect(idSala) { Avisos.quitar(context, idSala) }
+    DisposableEffect(idSala) {
+        sesion.salaAbierta = idSala
+        onDispose { if (sesion.salaAbierta == idSala) sesion.salaAbierta = null }
+    }
+    // Al abrir la sala y al volver a la app con ella abierta.
+    LaunchedEffect(idSala) { sesion.enPantalla.collect { if (it) Avisos.quitar(context, idSala) } }
     BackHandler(enabled = respondiendo != null) { respondiendo = null }
     BackHandler(enabled = buscando) { buscando = false }
     BackHandler(enabled = editando != null) {
@@ -295,11 +314,14 @@ fun PantallaConversacion(
         objetivo != null || (faltaHistorial && !atascado)
 
     // Ir a un mensaje (desde el buscador): se carga más historial hasta encontrarlo.
+    var inicioSalto by remember(idSala) { mutableStateOf(0L) }
+    LaunchedEffect(objetivo) { if (objetivo != null) inicioSalto = SystemClock.elapsedRealtime() }
     LaunchedEffect(objetivo, eventos.size) {
         val obj = objetivo ?: return@LaunchedEffect
         val indice = mensajes.indexOfFirst { it.eventId == obj }
         if (indice >= 0) {
             lista.scrollToItem(indice)
+            Diagnostico.anotar("Salto a un mensaje en ${SystemClock.elapsedRealtime() - inicioSalto} ms (${eventos.size} cargados)")
             resaltado = obj
             objetivo = null
             return@LaunchedEffect
@@ -345,7 +367,10 @@ fun PantallaConversacion(
     // Marca como leído el último mensaje mostrado.
     val ultimoId = mensajes.firstOrNull()?.eventId
     LaunchedEffect(ultimoId) {
-        if (ultimoId != null) runCatching { cliente.api.room.setReadMarkers(idSala, fullyRead = ultimoId, read = ultimoId) }
+        if (ultimoId == null) return@LaunchedEffect
+        // Con el servicio activo llegan mensajes con la app fuera de pantalla: no se marcan como leídos hasta volver.
+        sesion.enPantalla.first { it }
+        runCatching { cliente.api.room.setReadMarkers(idSala, fullyRead = ultimoId, read = ultimoId) }
     }
 
     val nombre = sala?.let { nombreSala(cliente, it) } ?: ""

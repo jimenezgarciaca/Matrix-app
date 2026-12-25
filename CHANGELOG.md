@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.9.0
+
+- Ajuste «Actualización» en el menú: «Al momento» (conexión permanente, con notificación fija) o «Cada 15 minutos».
+- Con «Al momento», los avisos llegan según entran los mensajes, también tras reiniciar el móvil.
+- Informe de diagnóstico accesible desde el menú, con tiempos de carga y retraso de los avisos.
+
 ## 0.8.1
 
 - Aviso «Sin conexión a internet» o «Sin conexión con el servidor» bajo la cabecera, con el número de mensajes sin enviar en la conversación.

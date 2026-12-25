@@ -4,8 +4,8 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 /**
- * Registro en memoria para diagnosticar la verificación. Solo guarda nombres de
- * estados, banderas y códigos de cancelación: nunca identificadores, claves ni
+ * Registro en memoria para diagnosticar la verificación, la sincronización y los tiempos de
+ * carga. Solo guarda estados, códigos, duraciones y número de mensajes: nunca identificadores, claves ni
  * contenido. Se pierde al cerrar la app y se comparte desde la propia app.
  */
 object Diagnostico {
