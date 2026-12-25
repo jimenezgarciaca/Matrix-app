@@ -22,6 +22,10 @@ class SincronizacionPeriodica(context: Context, params: WorkerParameters) : Coro
         val estado = withTimeoutOrNull(30.seconds) { sesion.estado.first { it !is EstadoSesion.Cargando } }
         val cliente = (estado as? EstadoSesion.Activa)?.cliente ?: return Result.success()
         if (sesion.visible) return Result.success()
+        // Con «Al momento», el servicio ya sincroniza y avisa: aquí solo se comprueba que sigue vivo.
+        if (sesion.comprobarServicio()) return Result.success()
+        // Si el servicio tiene abierta la sincronización, una segunda petición no arreglaría nada.
+        if (sesion.servicio) return Result.success()
 
         val sincronizado = withTimeoutOrNull(90.seconds) {
             runCatching {

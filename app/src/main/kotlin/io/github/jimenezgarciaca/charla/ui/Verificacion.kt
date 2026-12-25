@@ -48,10 +48,8 @@ import de.connect2x.trixnity.client.verification.ActiveVerificationState
 import de.connect2x.trixnity.client.verification.SelfVerificationMethod
 import de.connect2x.trixnity.client.verification.VerificationService.SelfVerificationMethods
 import de.connect2x.trixnity.core.model.events.m.key.verification.VerificationMethod
-import android.content.Intent
-import android.os.Build
 import androidx.compose.ui.platform.LocalContext
-import io.github.jimenezgarciaca.charla.BuildConfig
+import io.github.jimenezgarciaca.charla.CharlaApp
 import io.github.jimenezgarciaca.charla.logica.Diagnostico
 import io.github.jimenezgarciaca.charla.logica.nombreSas
 import kotlinx.coroutines.CoroutineScope
@@ -118,17 +116,7 @@ fun PantallaVerificacion(cliente: MatrixClient, onSalir: () -> Unit) {
 private fun Informe() {
     val context = LocalContext.current
     TextButton(onClick = {
-        val cuerpo = buildString {
-            appendLine("Charla ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Android ${Build.VERSION.RELEASE}")
-            appendLine()
-            append(Diagnostico.texto())
-        }
-        val envio = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Charla: informe de verificación")
-            putExtra(Intent.EXTRA_TEXT, cuerpo)
-        }
-        context.startActivity(Intent.createChooser(envio, "Compartir informe"))
+        compartirInforme(context, (context.applicationContext as CharlaApp).sesion)
     }) { Text("Compartir informe de diagnóstico") }
 }
 
