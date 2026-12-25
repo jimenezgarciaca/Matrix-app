@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.10.0
+
+- Las conversaciones se muestran en cuanto hay mensajes para llenar la pantalla, sin esperar a cargar la página entera.
+- El historial se carga sin pausas entre mensajes, al subir y al saltar a un resultado de la búsqueda.
+- El buscador solo guarda los mensajes nuevos o cambiados.
+- La descarga de historial no se detiene en cada mensaje que no se puede descifrar.
+
 ## 0.9.0
 
 - Ajuste «Actualización» en el menú: «Al momento» (conexión permanente, con notificación fija) o «Cada 15 minutos».
