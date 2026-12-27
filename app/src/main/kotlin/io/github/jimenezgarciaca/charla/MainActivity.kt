@@ -1,13 +1,16 @@
 package io.github.jimenezgarciaca.charla
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import io.github.jimenezgarciaca.charla.datos.Avisos
+import io.github.jimenezgarciaca.charla.datos.Bloqueo
 import io.github.jimenezgarciaca.charla.logica.esIdSala
 import io.github.jimenezgarciaca.charla.ui.App
+import io.github.jimenezgarciaca.charla.ui.ConBloqueo
 import io.github.jimenezgarciaca.charla.ui.TemaCharla
 
 class MainActivity : ComponentActivity() {
@@ -16,8 +19,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Sin miniatura en la vista de apps recientes; las capturas de pantalla siguen permitidas.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         if (savedInstanceState == null) abrirSalaDe(intent)
-        setContent { TemaCharla { App(sesion) } }
+        setContent { TemaCharla { ConBloqueo(this) { App(sesion) } } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -34,11 +39,13 @@ class MainActivity : ComponentActivity() {
     // Con la app visible, sincronización continua; fuera de pantalla, el servicio o el trabajo periódico.
     override fun onStart() {
         super.onStart()
+        Bloqueo.alEntrar(this)
         sesion.entrarEnPantalla()
     }
 
     override fun onStop() {
         super.onStop()
+        Bloqueo.alSalir()
         sesion.salirDePantalla()
     }
 }

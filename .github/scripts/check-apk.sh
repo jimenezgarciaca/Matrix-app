@@ -11,11 +11,11 @@ fallo=0
 permisos=$("$AAPT" dump permissions "$APK" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort -u)
 # INTERNET: servidor Matrix. POST_NOTIFICATIONS: avisos. WAKE_LOCK, ACCESS_NETWORK_STATE y
 # RECEIVE_BOOT_COMPLETED: WorkManager y servicio. FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE y
-# REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: actualización «Al momento».
+# REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: actualización «Al momento». USE_BIOMETRIC: bloqueo de la app.
 permitidos=$(printf '%s\n' "android.permission.INTERNET" "android.permission.POST_NOTIFICATIONS" \
   "android.permission.WAKE_LOCK" "android.permission.ACCESS_NETWORK_STATE" "android.permission.RECEIVE_BOOT_COMPLETED" \
   "android.permission.FOREGROUND_SERVICE" "android.permission.FOREGROUND_SERVICE_SPECIAL_USE" \
-  "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" \
+  "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" "android.permission.USE_BIOMETRIC" \
   "$PKG.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" | sort -u)
 extra=$(comm -23 <(echo "$permisos") <(echo "$permitidos"))
 echo "Permisos:"; echo "$permisos"

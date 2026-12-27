@@ -14,6 +14,8 @@ import de.connect2x.trixnity.core.model.UserId
 import io.github.jimenezgarciaca.charla.logica.FORMATO_HTML
 import io.github.jimenezgarciaca.charla.logica.Mencion
 import io.github.jimenezgarciaca.charla.logica.prepararSaliente
+import de.connect2x.trixnity.client.room.message.react
+import de.connect2x.trixnity.client.room.message.redact
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,6 +45,16 @@ object Conversaciones {
 
     // El envío no depende de la pantalla: si se sale de la conversación, el mensaje sigue su curso.
     private val ambito = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Pone una reacción a [evento]. Va por la cola de envío de Trixnity: sin conexión, sale al volver. */
+    fun reaccionar(cliente: MatrixClient, sala: RoomId, evento: EventId, clave: String) {
+        ambito.launch { runCatching { cliente.room.sendMessage(sala) { react(evento, clave) } } }
+    }
+
+    /** Retira una reacción propia borrando su evento. */
+    fun retirarReaccion(cliente: MatrixClient, sala: RoomId, reaccion: EventId) {
+        ambito.launch { runCatching { cliente.room.sendMessage(sala) { redact(reaccion) } } }
+    }
 
     /** Sustituye el texto de un mensaje propio ya enviado (edición), con su formato y menciones. */
     fun editarTexto(cliente: MatrixClient, sala: RoomId, original: EventId, texto: String, menciones: List<Mencion>) {

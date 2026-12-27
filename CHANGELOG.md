@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.11.0
+
+- Reacciones: se ven bajo cada mensaje con su número (la propia, resaltada); tocar una la pone o la quita. Fila de seis emojis en el menú de pulsación larga, que ahora también sale en imágenes y archivos.
+- Bloqueo con la huella o el bloqueo de pantalla del móvil al abrir la app y al volver tras un minuto fuera. La vista de apps recientes no muestra el contenido.
+- Trixnity 5.13.0.
+
 ## 0.10.0
 
 - Las conversaciones se muestran en cuanto hay mensajes para llenar la pantalla, sin esperar a cargar la página entera.

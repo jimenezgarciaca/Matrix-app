@@ -127,7 +127,8 @@ object Avisos {
 
     suspend fun actualizar(context: Context, cliente: MatrixClient) = cerrojo.withLock {
         val sesion = (context.applicationContext as CharlaApp).sesion
-        val abierta = if (sesion.visible) sesion.salaAbierta?.full else null
+        // Con la app bloqueada, la sala abierta no está a la vista: también se avisa.
+        val abierta = if (sesion.visible && !Bloqueo.bloqueada.value) sesion.salaAbierta?.full else null
         val gestor = NotificationManagerCompat.from(context)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val pendientes = cliente.notification.getAll().flatten().first()
