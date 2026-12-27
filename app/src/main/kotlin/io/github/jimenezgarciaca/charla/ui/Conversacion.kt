@@ -113,7 +113,6 @@ import androidx.compose.ui.unit.sp
 import de.connect2x.trixnity.client.MatrixClient
 import de.connect2x.trixnity.client.flatten
 import de.connect2x.trixnity.client.room
-import de.connect2x.trixnity.client.room.toFlowList
 import de.connect2x.trixnity.client.store.RoomOutboxMessage
 import de.connect2x.trixnity.client.store.TimelineEvent
 import de.connect2x.trixnity.client.store.eventId
@@ -152,9 +151,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import io.github.jimenezgarciaca.charla.logica.enLista
+import io.github.jimenezgarciaca.charla.logica.esperaPintura
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -180,7 +185,7 @@ private fun idRespuesta(e: TimelineEvent): EventId? =
     e.relatesTo?.replyTo?.eventId
         ?: (e.content?.getOrNull() as? RoomMessageEventContent)?.relatesTo?.replyTo?.eventId
 
-@OptIn(FlowPreview::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun PantallaConversacion(
     cliente: MatrixClient,
@@ -195,21 +200,29 @@ fun PantallaConversacion(
     // Lo mostrado la última vez que se abrió esta sala: aparece al instante mientras Trixnity relee la base de datos.
     val guardada = remember(idSala) { Conversaciones.guardada(idSala) }
     val eventos by remember(idSala) {
+        // Al llegar un mensaje Trixnity vuelve a entregar la lista desde el principio: se completa con lo ya mostrado.
+        var mostrada = guardada
         cliente.room.getLastTimelineEvents(idSala) { fetchSize = PAGINA.toLong() }
-            .toFlowList(maximo)
-            .flatten()
-            // Sin nada guardado (primera apertura), se espera a que la lista deje de crecer para pintarla de una vez.
-            .debounce { if (guardada.isEmpty()) 300L else 0L }
-            .map { nuevos ->
-                combinarConGuardada(nuevos, guardada, { it.eventId.full }) { n, g -> if (n.content == null && g.content != null) g else n }
+            .enLista(maximo)
+            .transformLatest { nuevos ->
+                val listos = nuevos.takeWhile { !it.isEncrypted || it.content != null }.size
+                delay(esperaPintura(mostrada.isNotEmpty(), nuevos.size, listos))
+                emit(nuevos)
             }
+            .conflate()
+            .transform { nuevos ->
+                mostrada = combinarConGuardada(nuevos, mostrada, { it.eventId.full }) { n, g -> if (n.content == null && g.content != null) g else n }
+                emit(mostrada)
+                delay(50)
+            }
+            .flowOn(Dispatchers.Default)
     }.collectAsState(guardada)
     LaunchedEffect(idSala, eventos) { Conversaciones.guardar(idSala, eventos) }
     // Lo cargado en pantalla también entra en el índice del buscador.
     val contexto = LocalContext.current
     LaunchedEffect(idSala, eventos) { Indice.guardar(contexto, eventos) }
 
-    val mensajes = eventos.filter(::seMuestra)
+    val mensajes = remember(eventos) { eventos.filter(::seMuestra) }
     // Tiempo hasta ver los primeros mensajes, para el informe.
     val apertura = remember(idSala) { SystemClock.elapsedRealtime() }
     LaunchedEffect(idSala, mensajes.isNotEmpty()) {
