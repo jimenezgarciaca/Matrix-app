@@ -103,6 +103,7 @@ private fun Principal(cliente: MatrixClient, sesion: Sesion) {
         }
         pantalla.startsWith(SALA) -> PantallaConversacion(
             cliente = cliente,
+            sesion = sesion,
             idSala = RoomId(pantalla.removePrefix(SALA)),
             onVolver = volver,
             onAbrirImagen = { evento -> pantalla = IMAGEN + pantalla.removePrefix(SALA) + "|" + evento.full },
@@ -110,6 +111,7 @@ private fun Principal(cliente: MatrixClient, sesion: Sesion) {
         )
         else -> PantallaSalas(
             cliente = cliente,
+            sesion = sesion,
             onAbrir = { pantalla = SALA + it.full },
             onAbrirMensaje = { sala, evento ->
                 salto = evento

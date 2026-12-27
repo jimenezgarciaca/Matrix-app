@@ -418,3 +418,31 @@ class ConexionTest {
         assertEquals("Sin conexión con el servidor. Reintentando… · 2 mensajes sin enviar", textoConexion(EstadoConexion.SIN_SERVIDOR, 2))
     }
 }
+
+class ActualizacionTest {
+    @Test
+    fun modoGuardadoYValorPorDefecto() {
+        assertEquals(Actualizacion.AL_MOMENTO, Actualizacion.de("al_momento"))
+        assertEquals(Actualizacion.PERIODICA, Actualizacion.de(null))
+        assertEquals(Actualizacion.PERIODICA, Actualizacion.de("otra"))
+    }
+
+    @Test
+    fun soloSeRetieneElProcesadorSiHayEventos() {
+        assertEquals(2_000L, milisDespierto(200))
+        assertEquals(20_000L, milisDespierto(1024))
+    }
+
+    @Test
+    fun conexionMuertaTrasNoventaSegundos() {
+        assertFalse(conexionMuerta(ultimaRespuesta = 0, ahora = 60_000))
+        assertTrue(conexionMuerta(ultimaRespuesta = 0, ahora = 91_000))
+    }
+
+    @Test
+    fun laSalaAbiertaNoAvisaYRetiraSuNotificacion() {
+        val d = decidirAvisos(mapOf("!a" to setOf("1"), "!b" to setOf("2")), emptySet(), activas = setOf("!a"), abierta = "!a")
+        assertEquals(mapOf("!b" to true), d.mostrar)
+        assertEquals(setOf("!a"), d.quitar)
+    }
+}

@@ -31,14 +31,14 @@ class MainActivity : ComponentActivity() {
         if (esIdSala(sala)) sesion.salaPendiente.value = sala
     }
 
-    // Con la app visible, sincronización continua; fuera de pantalla, el trabajo periódico.
+    // Con la app visible, sincronización continua; fuera de pantalla, el servicio o el trabajo periódico.
     override fun onStart() {
         super.onStart()
-        sesion.empezarSincronizacion()
+        sesion.entrarEnPantalla()
     }
 
     override fun onStop() {
         super.onStop()
-        sesion.pararSincronizacion()
+        sesion.salirDePantalla()
     }
 }

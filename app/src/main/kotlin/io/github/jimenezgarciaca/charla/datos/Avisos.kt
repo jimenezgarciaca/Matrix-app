@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -26,13 +27,20 @@ import de.connect2x.trixnity.client.store.roomId
 import de.connect2x.trixnity.client.store.sender
 import de.connect2x.trixnity.client.user
 import de.connect2x.trixnity.core.model.RoomId
+import io.github.jimenezgarciaca.charla.CharlaApp
 import io.github.jimenezgarciaca.charla.MainActivity
 import io.github.jimenezgarciaca.charla.R
+import io.github.jimenezgarciaca.charla.logica.Diagnostico
 import io.github.jimenezgarciaca.charla.logica.decidirAvisos
 import io.github.jimenezgarciaca.charla.logica.parteLocal
 import io.github.jimenezgarciaca.charla.ui.textoResumen
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Notificaciones del sistema a partir de las notificaciones pendientes que calcula
@@ -42,6 +50,8 @@ object Avisos {
     private const val CANAL = "mensajes"
     private const val TRABAJO = "sincronizacion"
     private const val ID = 1
+    const val ID_SERVICIO = 2
+    private const val CANAL_SERVICIO = "servicio"
     private const val PREFS = "charla_avisos"
     private const val VISTOS = "vistos"
     const val EXTRA_SALA = "sala"
@@ -53,6 +63,44 @@ object Avisos {
             lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(canal)
+        val servicio = NotificationChannel(CANAL_SERVICIO, "Conexión permanente", NotificationManager.IMPORTANCE_MIN).apply {
+            description = "Aviso fijo mientras Charla recibe mensajes al momento. Se puede ocultar."
+            setShowBadge(false)
+        }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(servicio)
+    }
+
+    /** Notificación fija que Android exige al servicio en primer plano. */
+    fun avisoServicio(context: Context): android.app.Notification = NotificationCompat.Builder(context, CANAL_SERVICIO)
+        .setSmallIcon(R.drawable.ic_notificacion)
+        .setContentTitle("Recibiendo mensajes al momento")
+        .setContentIntent(
+            PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_IMMUTABLE,
+            ),
+        )
+        .setOngoing(true)
+        .setSilent(true)
+        .setShowWhen(false)
+        .setPriority(NotificationCompat.PRIORITY_MIN)
+        .setCategory(NotificationCompat.CATEGORY_SERVICE)
+        .build()
+
+    /** Con el servicio activo, los avisos siguen a las notificaciones que calcula Trixnity. */
+    @OptIn(FlowPreview::class)
+    suspend fun escuchar(context: Context, cliente: MatrixClient) {
+        cliente.notification.getAll().flatten().debounce(300).collect {
+            try {
+                actualizar(context, cliente)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("Charla", "No se pudieron actualizar los avisos: ${e.javaClass.simpleName}")
+            }
+        }
     }
 
     /** Cada 15 minutos (mínimo de Android) con red. Android lo retrasa con el móvil en reposo. */
@@ -74,7 +122,12 @@ object Avisos {
         NotificationManagerCompat.from(context).cancel(sala.full, ID)
     }
 
-    suspend fun actualizar(context: Context, cliente: MatrixClient) {
+    // El servicio y el trabajo periódico pueden coincidir.
+    private val cerrojo = Mutex()
+
+    suspend fun actualizar(context: Context, cliente: MatrixClient) = cerrojo.withLock {
+        val sesion = (context.applicationContext as CharlaApp).sesion
+        val abierta = if (sesion.visible) sesion.salaAbierta?.full else null
         val gestor = NotificationManagerCompat.from(context)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val pendientes = cliente.notification.getAll().flatten().first()
@@ -85,7 +138,7 @@ object Avisos {
             .filter { it.id == ID && it.tag != null }.map { it.tag }.toSet()
         val vistos = prefs.getStringSet(VISTOS, emptySet()).orEmpty()
 
-        val decision = decidirAvisos(porSala.mapValues { (_, l) -> l.map { it.id }.toSet() }, vistos, activas)
+        val decision = decidirAvisos(porSala.mapValues { (_, l) -> l.map { it.id }.toSet() }, vistos, activas, abierta)
         decision.quitar.forEach { gestor.cancel(it, ID) }
 
         val permitido = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -93,6 +146,10 @@ object Avisos {
         if (permitido) {
             for ((sala, sonar) in decision.mostrar) {
                 val mensajes = porSala[sala].orEmpty().sortedBy { it.timelineEvent.originTimestamp }.takeLast(MENSAJES_POR_SALA)
+                if (sonar) {
+                    val retraso = System.currentTimeMillis() - mensajes.last().timelineEvent.originTimestamp
+                    Diagnostico.anotar("Aviso con $retraso ms de retraso")
+                }
                 val aviso = construir(context, cliente, RoomId(sala), mensajes, sonar) ?: continue
                 runCatching { gestor.notify(sala, ID, aviso) }
             }

@@ -113,7 +113,6 @@ import androidx.compose.ui.unit.sp
 import de.connect2x.trixnity.client.MatrixClient
 import de.connect2x.trixnity.client.flatten
 import de.connect2x.trixnity.client.room
-import de.connect2x.trixnity.client.room.toFlowList
 import de.connect2x.trixnity.client.store.RoomOutboxMessage
 import de.connect2x.trixnity.client.store.TimelineEvent
 import de.connect2x.trixnity.client.store.eventId
@@ -130,6 +129,11 @@ import io.github.jimenezgarciaca.charla.datos.Archivos
 import io.github.jimenezgarciaca.charla.datos.Avisos
 import io.github.jimenezgarciaca.charla.datos.Conversaciones
 import io.github.jimenezgarciaca.charla.datos.Imagenes
+import io.github.jimenezgarciaca.charla.datos.Sesion
+import io.github.jimenezgarciaca.charla.logica.Diagnostico
+import android.os.SystemClock
+import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.flow.first
 import io.github.jimenezgarciaca.charla.logica.TOPE_DESLIZAR_DP
 import io.github.jimenezgarciaca.charla.logica.UMBRAL_RESPONDER_DP
 import io.github.jimenezgarciaca.charla.logica.combinarConGuardada
@@ -147,9 +151,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import io.github.jimenezgarciaca.charla.logica.enLista
+import io.github.jimenezgarciaca.charla.logica.esperaPintura
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -175,10 +185,11 @@ private fun idRespuesta(e: TimelineEvent): EventId? =
     e.relatesTo?.replyTo?.eventId
         ?: (e.content?.getOrNull() as? RoomMessageEventContent)?.relatesTo?.replyTo?.eventId
 
-@OptIn(FlowPreview::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun PantallaConversacion(
     cliente: MatrixClient,
+    sesion: Sesion,
     idSala: RoomId,
     onVolver: () -> Unit,
     onAbrirImagen: (EventId) -> Unit,
@@ -189,21 +200,37 @@ fun PantallaConversacion(
     // Lo mostrado la última vez que se abrió esta sala: aparece al instante mientras Trixnity relee la base de datos.
     val guardada = remember(idSala) { Conversaciones.guardada(idSala) }
     val eventos by remember(idSala) {
+        // Al llegar un mensaje Trixnity vuelve a entregar la lista desde el principio: se completa con lo ya mostrado.
+        var mostrada = guardada
         cliente.room.getLastTimelineEvents(idSala) { fetchSize = PAGINA.toLong() }
-            .toFlowList(maximo)
-            .flatten()
-            // Sin nada guardado (primera apertura), se espera a que la lista deje de crecer para pintarla de una vez.
-            .debounce { if (guardada.isEmpty()) 300L else 0L }
-            .map { nuevos ->
-                combinarConGuardada(nuevos, guardada, { it.eventId.full }) { n, g -> if (n.content == null && g.content != null) g else n }
+            .enLista(maximo)
+            .transformLatest { nuevos ->
+                val listos = nuevos.takeWhile { !it.isEncrypted || it.content != null }.size
+                delay(esperaPintura(mostrada.isNotEmpty(), nuevos.size, listos))
+                emit(nuevos)
             }
+            .conflate()
+            .transform { nuevos ->
+                mostrada = combinarConGuardada(nuevos, mostrada, { it.eventId.full }) { n, g -> if (n.content == null && g.content != null) g else n }
+                emit(mostrada)
+                delay(50)
+            }
+            .flowOn(Dispatchers.Default)
     }.collectAsState(guardada)
     LaunchedEffect(idSala, eventos) { Conversaciones.guardar(idSala, eventos) }
     // Lo cargado en pantalla también entra en el índice del buscador.
     val contexto = LocalContext.current
     LaunchedEffect(idSala, eventos) { Indice.guardar(contexto, eventos) }
 
-    val mensajes = eventos.filter(::seMuestra)
+    val mensajes = remember(eventos) { eventos.filter(::seMuestra) }
+    // Tiempo hasta ver los primeros mensajes, para el informe.
+    val apertura = remember(idSala) { SystemClock.elapsedRealtime() }
+    LaunchedEffect(idSala, mensajes.isNotEmpty()) {
+        if (mensajes.isNotEmpty()) {
+            val origen = if (guardada.isEmpty()) "en frío" else "desde memoria"
+            Diagnostico.anotar("Conversación $origen en ${SystemClock.elapsedRealtime() - apertura} ms (${mensajes.size})")
+        }
+    }
     val lista = rememberLazyListState()
     // «Al final» = el último mensaje a la vista, como mucho desplazado 48 dp. Se mira la posición y no solo el índice
     // porque una imagen ocupa casi la pantalla: dos mensajes más arriba ya puede ser estar leyendo el historial.
@@ -251,7 +278,12 @@ fun PantallaConversacion(
     var porGuardar by remember { mutableStateOf<Pair<String, RoomMessageEventContent.FileBased>?>(null) }
     // Archivos propios aún sin enviar del todo, con su progreso de subida.
     val pendientes by remember(idSala) { cliente.room.getOutbox(idSala).flatten() }.collectAsState(emptyList())
-    LaunchedEffect(idSala) { Avisos.quitar(context, idSala) }
+    DisposableEffect(idSala) {
+        sesion.salaAbierta = idSala
+        onDispose { if (sesion.salaAbierta == idSala) sesion.salaAbierta = null }
+    }
+    // Al abrir la sala y al volver a la app con ella abierta.
+    LaunchedEffect(idSala) { sesion.enPantalla.collect { if (it) Avisos.quitar(context, idSala) } }
     BackHandler(enabled = respondiendo != null) { respondiendo = null }
     BackHandler(enabled = buscando) { buscando = false }
     BackHandler(enabled = editando != null) {
@@ -295,11 +327,14 @@ fun PantallaConversacion(
         objetivo != null || (faltaHistorial && !atascado)
 
     // Ir a un mensaje (desde el buscador): se carga más historial hasta encontrarlo.
+    var inicioSalto by remember(idSala) { mutableStateOf(0L) }
+    LaunchedEffect(objetivo) { if (objetivo != null) inicioSalto = SystemClock.elapsedRealtime() }
     LaunchedEffect(objetivo, eventos.size) {
         val obj = objetivo ?: return@LaunchedEffect
         val indice = mensajes.indexOfFirst { it.eventId == obj }
         if (indice >= 0) {
             lista.scrollToItem(indice)
+            Diagnostico.anotar("Salto a un mensaje en ${SystemClock.elapsedRealtime() - inicioSalto} ms (${eventos.size} cargados)")
             resaltado = obj
             objetivo = null
             return@LaunchedEffect
@@ -345,7 +380,10 @@ fun PantallaConversacion(
     // Marca como leído el último mensaje mostrado.
     val ultimoId = mensajes.firstOrNull()?.eventId
     LaunchedEffect(ultimoId) {
-        if (ultimoId != null) runCatching { cliente.api.room.setReadMarkers(idSala, fullyRead = ultimoId, read = ultimoId) }
+        if (ultimoId == null) return@LaunchedEffect
+        // Con el servicio activo llegan mensajes con la app fuera de pantalla: no se marcan como leídos hasta volver.
+        sesion.enPantalla.first { it }
+        runCatching { cliente.api.room.setReadMarkers(idSala, fullyRead = ultimoId, read = ultimoId) }
     }
 
     val nombre = sala?.let { nombreSala(cliente, it) } ?: ""
