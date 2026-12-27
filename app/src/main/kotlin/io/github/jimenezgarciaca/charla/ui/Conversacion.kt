@@ -4,6 +4,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.height
 import de.connect2x.trixnity.client.store.isFirst
+import de.connect2x.trixnity.client.room.getTimelineEventReactionAggregation
+import io.github.jimenezgarciaca.charla.datos.Bloqueo
+import io.github.jimenezgarciaca.charla.logica.AccionReaccion
+import io.github.jimenezgarciaca.charla.logica.accionReaccion
+import io.github.jimenezgarciaca.charla.logica.resumirReacciones
+import kotlinx.coroutines.flow.combine
 import de.connect2x.trixnity.client.store.isReplaced
 import de.connect2x.trixnity.clientserverapi.client.SyncState
 import de.connect2x.trixnity.core.model.events.m.ReceiptType
@@ -283,7 +289,9 @@ fun PantallaConversacion(
         onDispose { if (sesion.salaAbierta == idSala) sesion.salaAbierta = null }
     }
     // Al abrir la sala y al volver a la app con ella abierta.
-    LaunchedEffect(idSala) { sesion.enPantalla.collect { if (it) Avisos.quitar(context, idSala) } }
+    // A la vista: en pantalla y sin bloquear.
+    val aLaVista = remember(sesion) { combine(sesion.enPantalla, Bloqueo.bloqueada) { v, b -> v && !b } }
+    LaunchedEffect(idSala) { aLaVista.collect { if (it) Avisos.quitar(context, idSala) } }
     BackHandler(enabled = respondiendo != null) { respondiendo = null }
     BackHandler(enabled = buscando) { buscando = false }
     BackHandler(enabled = editando != null) {
@@ -381,8 +389,8 @@ fun PantallaConversacion(
     val ultimoId = mensajes.firstOrNull()?.eventId
     LaunchedEffect(ultimoId) {
         if (ultimoId == null) return@LaunchedEffect
-        // Con el servicio activo llegan mensajes con la app fuera de pantalla: no se marcan como leídos hasta volver.
-        sesion.enPantalla.first { it }
+        // Con el servicio activo llegan mensajes con la app fuera de pantalla o bloqueada: no se marcan como leídos hasta verlos.
+        aLaVista.first { it }
         runCatching { cliente.api.room.setReadMarkers(idSala, fullyRead = ultimoId, read = ultimoId) }
     }
 
@@ -417,7 +425,7 @@ fun PantallaConversacion(
             }
         }
 
-        AvisoConexion(cliente, pendientes.count { it.sentAt == null })
+        AvisoConexion(cliente, pendientes.count { it.sentAt == null && it.content is RoomMessageEventContent })
 
         if (buscando) {
             PanelBusqueda(
@@ -669,6 +677,17 @@ private fun Burbuja(
     val colores = MaterialTheme.colorScheme
     val hora = if (editado) "editado · $hora" else hora
     var menuMensaje by remember { mutableStateOf(false) }
+    val reacciones by remember(idSala, evento.eventId) {
+        cliente.room.getTimelineEventReactionAggregation(idSala, evento.eventId).map { ag ->
+            resumirReacciones(ag.reactions.mapValues { (_, evs) -> evs.map { it.sender.full to it.eventId.full } }, cliente.userId.full)
+        }
+    }.collectAsState(emptyList())
+    val tocarReaccion: (String) -> Unit = { clave ->
+        when (val a = accionReaccion(clave, reacciones)) {
+            is AccionReaccion.Poner -> Conversaciones.reaccionar(cliente, idSala, evento.eventId, a.clave)
+            is AccionReaccion.Retirar -> Conversaciones.retirarReaccion(cliente, idSala, EventId(a.evento))
+        }
+    }
     val contenido = evento.content
     val imagen = contenido?.getOrNull() as? RoomMessageEventContent.FileBased.Image
     val archivo = (contenido?.getOrNull() as? RoomMessageEventContent.FileBased)?.takeIf { it !is RoomMessageEventContent.FileBased.Image }
@@ -758,65 +777,65 @@ private fun Burbuja(
                     modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
                 )
             }
-            if (imagen != null) {
-                BurbujaImagen(cliente, evento, imagen, hora, forma, estado) { onAbrirImagen(evento.eventId) }
-                return@Column
-            }
-            if (archivo != null) {
-                BurbujaArchivo(
-                    archivo = archivo,
-                    hora = hora,
-                    estado = estado,
-                    fondo = fondo,
-                    tinta = tinta,
-                    forma = forma,
-                    descarga = descarga,
-                    descargando = descargando,
-                    onAbrir = { onAbrirArchivo(archivo) },
-                    onGuardar = { onGuardarArchivo(archivo) },
-                )
-                return@Column
-            }
             Box {
-            Column(
-                Modifier.widthIn(max = anchoMaximo)
-                    .then(if (resaltado) Modifier.border(2.dp, colores.tertiary, forma) else Modifier)
-                    .clip(forma)
-                    .combinedClickable(onClick = {}, onLongClick = { if (!aviso) menuMensaje = true })
-                    .background(fondo).padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-            ) {
-                if (idCitado != null) Cita(cliente, idSala, idCitado, tinta) { onIrACita(idCitado) }
-                Row(verticalAlignment = Alignment.Bottom) {
-                    if (aviso && evento.isEncrypted) {
-                        Icon(Iconos.Candado, contentDescription = null, tint = tinta.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 4.dp).size(14.dp))
-                        Spacer(Modifier.size(6.dp))
-                    }
-                    TextoConHora(
-                        texto = enriquecido,
-                        estilo = estiloMensaje(),
-                        color = if (aviso) tinta.copy(alpha = 0.7f) else tinta,
-                        cursiva = aviso,
+                when {
+                    imagen != null -> BurbujaImagen(cliente, evento, imagen, hora, forma, estado, onMenu = { menuMensaje = true }) { onAbrirImagen(evento.eventId) }
+                    archivo != null -> BurbujaArchivo(
+                        archivo = archivo,
                         hora = hora,
-                        colorHora = tinta.copy(alpha = 0.7f),
                         estado = estado,
+                        fondo = fondo,
+                        tinta = tinta,
+                        forma = forma,
+                        descarga = descarga,
+                        descargando = descargando,
+                        onAbrir = { onAbrirArchivo(archivo) },
+                        onGuardar = { onGuardarArchivo(archivo) },
+                        onMenu = { menuMensaje = true },
                     )
+                    else ->
+                    Column(
+                        Modifier.widthIn(max = anchoMaximo)
+                            .then(if (resaltado) Modifier.border(2.dp, colores.tertiary, forma) else Modifier)
+                            .clip(forma)
+                            .combinedClickable(onClick = {}, onLongClickLabel = "Más acciones", onLongClick = { if (!aviso) menuMensaje = true })
+                            .background(fondo).padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                    ) {
+                        if (idCitado != null) Cita(cliente, idSala, idCitado, tinta) { onIrACita(idCitado) }
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            if (aviso && evento.isEncrypted) {
+                                Icon(Iconos.Candado, contentDescription = null, tint = tinta.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 4.dp).size(14.dp))
+                                Spacer(Modifier.size(6.dp))
+                            }
+                            TextoConHora(
+                                texto = enriquecido,
+                                estilo = estiloMensaje(),
+                                color = if (aviso) tinta.copy(alpha = 0.7f) else tinta,
+                                cursiva = aviso,
+                                hora = hora,
+                                colorHora = tinta.copy(alpha = 0.7f),
+                                estado = estado,
+                            )
+                        }
+                    }
                 }
-            }
-            DropdownMenu(expanded = menuMensaje, onDismissRequest = { menuMensaje = false }) {
-                DropdownMenuItem(
-                    text = { Text("Responder") },
-                    leadingIcon = { Icon(Iconos.Responder, contentDescription = null) },
-                    onClick = { menuMensaje = false; onResponder() },
-                )
-                if (onEditar != null && !aviso) {
+                DropdownMenu(expanded = menuMensaje, onDismissRequest = { menuMensaje = false }) {
+                    FilaEmojisMenu(reacciones) { clave -> menuMensaje = false; tocarReaccion(clave) }
                     DropdownMenuItem(
-                        text = { Text("Editar") },
-                        leadingIcon = { Icon(Iconos.Editar, contentDescription = null) },
-                        onClick = { menuMensaje = false; onEditar() },
+                        text = { Text("Responder") },
+                        leadingIcon = { Icon(Iconos.Responder, contentDescription = null) },
+                        onClick = { menuMensaje = false; onResponder() },
                     )
+                    if (onEditar != null && !aviso && imagen == null && archivo == null) {
+                        DropdownMenuItem(
+                            text = { Text("Editar") },
+                            leadingIcon = { Icon(Iconos.Editar, contentDescription = null) },
+                            onClick = { menuMensaje = false; onEditar() },
+                        )
+                    }
                 }
             }
-            }
+            if (reacciones.isNotEmpty()) FilaReacciones(reacciones, propio, anchoMaximo, tocarReaccion)
         }
     }
 }
@@ -922,6 +941,7 @@ private fun BarraRespuesta(cliente: MatrixClient, idSala: RoomId, citado: Timeli
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BurbujaImagen(
     cliente: MatrixClient,
@@ -930,6 +950,7 @@ private fun BurbujaImagen(
     hora: String,
     forma: RoundedCornerShape,
     envio: EstadoEnvio?,
+    onMenu: () -> Unit,
     onAbrir: () -> Unit,
 ) {
     val clave = evento.eventId.full
@@ -944,7 +965,7 @@ private fun BurbujaImagen(
             .aspectRatio(proporcion(imagen.info?.width, imagen.info?.height))
             .clip(forma)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(enabled = estado != null, onClickLabel = "Ver imagen", onClick = onAbrir),
+            .combinedClickable(onClickLabel = "Ver imagen", onLongClickLabel = "Más acciones", onLongClick = onMenu) { if (estado != null) onAbrir() },
         contentAlignment = Alignment.Center,
     ) {
         val b = estado
@@ -991,6 +1012,7 @@ private fun OpcionAdjuntar(icono: ImageVector, titulo: String, detalle: String, 
 }
 
 /** Archivo (PDF, documento, vídeo, audio…): se toca para abrirlo; el botón lo guarda donde elija el usuario. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BurbujaArchivo(
     archivo: RoomMessageEventContent.FileBased,
@@ -1003,6 +1025,7 @@ private fun BurbujaArchivo(
     descargando: Boolean,
     onAbrir: () -> Unit,
     onGuardar: () -> Unit,
+    onMenu: () -> Unit,
 ) {
     val nombre = Archivos.nombreDe(archivo)
     val etiqueta = etiquetaExtension(nombre)
@@ -1014,7 +1037,7 @@ private fun BurbujaArchivo(
     }
     Column(
         Modifier.fillMaxWidth(0.8f).clip(forma).background(fondo)
-            .clickable(enabled = !descargando, onClickLabel = "Abrir archivo", onClick = onAbrir)
+            .combinedClickable(onClickLabel = "Abrir archivo", onLongClickLabel = "Más acciones", onLongClick = onMenu) { if (!descargando) onAbrir() }
             .padding(start = 10.dp, top = 8.dp, end = 4.dp, bottom = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

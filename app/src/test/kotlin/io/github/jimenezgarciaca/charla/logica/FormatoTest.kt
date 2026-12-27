@@ -446,3 +446,49 @@ class ActualizacionTest {
         assertEquals(setOf("!a"), d.quitar)
     }
 }
+
+class ReaccionesTest {
+    @Test
+    fun agrupaOrdenaYMarcaLaPropia() {
+        val r = resumirReacciones(
+            mapOf(
+                "❤️" to listOf("@b:example.com" to "\$2"),
+                "👍" to listOf("@a:example.com" to "\$1", "@yo:example.com" to "\$3"),
+                "  " to listOf("@c:example.com" to "\$4"),
+            ),
+            "@yo:example.com",
+        )
+        assertEquals(listOf("👍", "❤️"), r.map { it.clave })
+        assertEquals(2, r[0].cuenta)
+        assertEquals("\$3", r[0].mia)
+        assertNull(r[1].mia)
+    }
+
+    @Test
+    fun recortaSinPartirCaracteres() {
+        assertNull(recortarClave("   "))
+        assertEquals("ok", recortarClave(" ok\n"))
+        val largo = "a".repeat(23) + "😀😀"
+        val c = recortarClave(largo)!!
+        assertTrue(c.endsWith("…"))
+        assertFalse(Character.isHighSurrogate(c[c.length - 2]))
+    }
+
+    @Test
+    fun tocarPoneORetira() {
+        val actuales = listOf(Reaccion("👍", 2, "\$9"), Reaccion("❤️", 1, null))
+        assertEquals(AccionReaccion.Retirar("\$9"), accionReaccion("👍", actuales))
+        assertEquals(AccionReaccion.Poner("❤️"), accionReaccion("❤️", actuales))
+        assertEquals(AccionReaccion.Poner("😂"), accionReaccion("😂", actuales))
+    }
+}
+
+class BloqueoTest {
+    @Test
+    fun cuandoSeBloquea() {
+        assertTrue(hayQueBloquear(ahora = 1_000, salida = null, hayCredencial = true))
+        assertFalse(hayQueBloquear(ahora = 1_000, salida = null, hayCredencial = false))
+        assertFalse(hayQueBloquear(ahora = 60_000, salida = 1_000, hayCredencial = true))
+        assertTrue(hayQueBloquear(ahora = 61_000, salida = 1_000, hayCredencial = true))
+    }
+}
