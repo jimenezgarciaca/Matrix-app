@@ -1,5 +1,28 @@
 # Cambios
 
+## 0.10.0
+
+- Las conversaciones se muestran en cuanto hay mensajes para llenar la pantalla, sin esperar a cargar la página entera.
+- El historial se carga sin pausas entre mensajes, al subir y al saltar a un resultado de la búsqueda.
+- El buscador solo guarda los mensajes nuevos o cambiados.
+- La descarga de historial no se detiene en cada mensaje que no se puede descifrar.
+
+## 0.9.0
+
+- Ajuste «Actualización» en el menú: «Al momento» (conexión permanente, con notificación fija) o «Cada 15 minutos».
+- Con «Al momento», los avisos llegan según entran los mensajes, también tras reiniciar el móvil.
+- Informe de diagnóstico accesible desde el menú, con tiempos de carga y retraso de los avisos.
+
+## 0.8.1
+
+- Aviso «Sin conexión a internet» o «Sin conexión con el servidor» bajo la cabecera, con el número de mensajes sin enviar en la conversación.
+
+## 0.8.0
+
+- Marcas en los mensajes propios: una cuando el servidor lo ha recibido y dos cuando lo han leído todos los demás.
+- Editar mensajes propios de texto desde la pulsación larga; los editados muestran «editado» y el buscador usa el texto nuevo.
+- Barra de carga mientras se sincroniza, se reconecta o se pide historial al servidor.
+
 ## 0.7.3
 
 - Solo se baja al final por un mensaje propio si se ha enviado desde esta conversación en Charla; los enviados desde otro dispositivo, o en una sala con uno mismo, se tratan como recibidos.

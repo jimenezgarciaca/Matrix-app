@@ -19,6 +19,7 @@ import de.connect2x.trixnity.client.store.sender
 import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.events.ClientEvent
+import de.connect2x.trixnity.core.model.events.m.RelatesTo
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
 import io.github.jimenezgarciaca.charla.logica.palabrasConsulta
 import io.github.jimenezgarciaca.charla.logica.patronLike
@@ -30,10 +31,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,10 +100,25 @@ object Indice {
         return texto.trim().take(4000).ifEmpty { null }
     }
 
-    /** Añade (o actualiza) los mensajes indexables de [eventos]. */
-    suspend fun guardar(context: Context, eventos: List<TimelineEvent>) {
+    /** Si [e] es la edición de un mensaje, el mensaje editado y su texto nuevo. */
+    fun edicion(e: TimelineEvent): Pair<EventId, String>? {
+        if (!e.isReplacing) return null
+        val c = e.content?.getOrNull() as? RoomMessageEventContent ?: return null
+        val rel = (c.relatesTo ?: e.relatesTo) as? RelatesTo.Replace ?: return null
+        val nuevo = (rel.newContent as? RoomMessageEventContent)?.body ?: c.body.removePrefix("* ")
+        return rel.eventId to nuevo.trim().take(4000)
+    }
+
+    // Lo ya escrito desde que arrancó la app (evento y huella del texto), para no repetirlo en cada cambio de la lista.
+    private val escritos = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** Añade (o actualiza) los mensajes indexables de [eventos]; las ediciones cambian el texto del original. */
+    suspend fun guardar(context: Context, eventos: List<TimelineEvent>) = withContext(Dispatchers.Default) {
         val filas = eventos.mapNotNull { e -> textoIndexable(e)?.let { e to it } }
-        if (filas.isEmpty()) return
+            .filter { (e, texto) -> escritos[e.eventId.full] != texto.hashCode() }
+        val ediciones = eventos.filter { !escritos.containsKey(it.eventId.full) }
+            .mapNotNull { e -> edicion(e)?.let { e to it } }
+        if (filas.isEmpty() && ediciones.isEmpty()) return@withContext
         val app = context.applicationContext
         withContext(hilo) {
             runCatching {
@@ -118,7 +137,21 @@ object Indice {
                             s.reset()
                         }
                     }
+                    c.prepare("UPDATE mensajes SET texto = ?, plegado = ? WHERE sala = ? AND evento = ?").use { s ->
+                        for ((e, cambio) in ediciones) {
+                            val (evento, texto) = cambio
+                            s.bindText(1, texto)
+                            s.bindText(2, plegar(texto))
+                            s.bindText(3, e.roomId.full)
+                            s.bindText(4, evento.full)
+                            s.step()
+                            s.reset()
+                        }
+                    }
                     c.execSQL("COMMIT")
+                    for ((e, texto) in filas) escritos[e.eventId.full] = texto.hashCode()
+                    // Una edición solo se da por hecha si su original ya estaba en el índice.
+                    for ((e, cambio) in ediciones) if (escritos.containsKey(cambio.first.full)) escritos[e.eventId.full] = 0
                 } catch (t: Throwable) {
                     c.execSQL("ROLLBACK")
                     throw t
@@ -212,8 +245,11 @@ object Indice {
                 cliente.room.getTimelineEvents(sala, inicio) {
                     fetchSize = 100
                     decryptionTimeout = 10.seconds
-                }.collect { flujo ->
-                    val e = withTimeoutOrNull(15.seconds) { flujo.first { !it.isEncrypted || it.content != null } }
+                }.map { flujo ->
+                    // En paralelo y en orden: un mensaje sin clave no detiene a los demás.
+                    async { withTimeoutOrNull(15.seconds) { flujo.first { !it.isEncrypted || it.content != null } } }
+                }.buffer(32).collect { pendiente ->
+                    val e = pendiente.await()
                     if (e != null) {
                         lote += e
                         contados++
@@ -251,6 +287,7 @@ object Indice {
         withContext(hilo) {
             runCatching { conexion?.close() }
             conexion = null
+            escritos.clear()
             context.applicationContext.deleteDatabase(BD)
         }
     }

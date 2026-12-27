@@ -1,10 +1,16 @@
 package io.github.jimenezgarciaca.charla.ui
 
+import de.connect2x.trixnity.clientserverapi.client.SyncState
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import de.connect2x.trixnity.core.model.EventId
 import io.github.jimenezgarciaca.charla.datos.Indice
 import io.github.jimenezgarciaca.charla.datos.Resultado
+import io.github.jimenezgarciaca.charla.datos.Sesion
+import io.github.jimenezgarciaca.charla.logica.Diagnostico
+import android.os.SystemClock
 import io.github.jimenezgarciaca.charla.logica.palabrasConsulta
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
@@ -79,6 +85,7 @@ import kotlinx.coroutines.flow.map
 @Composable
 fun PantallaSalas(
     cliente: MatrixClient,
+    sesion: Sesion,
     onAbrir: (RoomId) -> Unit,
     onAbrirMensaje: (RoomId, EventId) -> Unit,
     onVerificar: () -> Unit,
@@ -89,11 +96,16 @@ fun PantallaSalas(
     var buscando by rememberSaveable { mutableStateOf(false) }
     var consulta by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
+    var ajustando by remember { mutableStateOf(false) }
+    val inicio = remember { SystemClock.elapsedRealtime() }
     var confirmarSalida by remember { mutableStateOf(false) }
 
     val visibles = salas
         .filter { it.membership == Membership.JOIN }
         .sortedByDescending { it.lastRelevantEventTimestamp }
+    LaunchedEffect(visibles.isNotEmpty()) {
+        if (visibles.isNotEmpty()) Diagnostico.anotar("Lista de salas en ${SystemClock.elapsedRealtime() - inicio} ms (${visibles.size})")
+    }
 
     // Búsqueda general de mensajes en el índice local, además del filtro de salas por nombre.
     val context = LocalContext.current
@@ -143,11 +155,21 @@ fun PantallaSalas(
                         onClick = {},
                         enabled = false,
                     )
+                    DropdownMenuItem(text = { Text("Actualización") }, onClick = { menu = false; ajustando = true })
+                    DropdownMenuItem(text = { Text("Compartir informe") }, onClick = { menu = false; compartirInforme(context, sesion) })
                     DropdownMenuItem(text = { Text("Verificar esta sesión") }, onClick = { menu = false; onVerificar() })
                     DropdownMenuItem(text = { Text("Cerrar sesión") }, onClick = { menu = false; confirmarSalida = true })
                 }
             }
         }
+
+        // Barra fina mientras se sincroniza por primera vez o se reconecta (siempre ocupa su sitio, para no mover la lista).
+        val estadoSync by cliente.syncState.collectAsState()
+        val conectando = estadoSync == SyncState.INITIAL_SYNC || estadoSync == SyncState.TIMEOUT || estadoSync == SyncState.ERROR
+        Box(Modifier.fillMaxWidth().height(2.dp)) {
+            if (conectando) LinearProgressIndicator(Modifier.fillMaxSize())
+        }
+        AvisoConexion(cliente)
 
         if (metodos is SelfVerificationMethods.CrossSigningEnabled) AvisoVerificacion(onVerificar)
 
@@ -182,6 +204,7 @@ fun PantallaSalas(
         }
     }
 
+    if (ajustando) DialogoActualizacion(sesion) { ajustando = false }
     if (confirmarSalida) {
         AlertDialog(
             onDismissRequest = { confirmarSalida = false },

@@ -388,3 +388,61 @@ class MensajesTest {
         assertEquals("https://example.com/x", d[0].second)
     }
 }
+
+class LecturaTest {
+    @Test
+    fun leidoPorTodosEsElLectorMasAtrasado() {
+        assertEquals(3, leidoPorTodosHasta(listOf(0, 3, 1)))
+        assertNull(leidoPorTodosHasta(listOf(0, null)))
+        assertNull(leidoPorTodosHasta(emptyList()))
+    }
+
+    @Test
+    fun estadoDeUnMensajePropio() {
+        assertEquals(EstadoEnvio.LEIDO, estadoEnvio(3, 3))
+        assertEquals(EstadoEnvio.LEIDO, estadoEnvio(5, 3))
+        assertEquals(EstadoEnvio.ENVIADO, estadoEnvio(2, 3))
+        assertEquals(EstadoEnvio.ENVIADO, estadoEnvio(0, null))
+    }
+}
+
+class ConexionTest {
+    @Test
+    fun estadoYTextoDelAviso() {
+        assertEquals(EstadoConexion.SIN_RED, estadoConexion(hayRed = false, falloSostenido = true))
+        assertEquals(EstadoConexion.SIN_SERVIDOR, estadoConexion(hayRed = true, falloSostenido = true))
+        assertEquals(EstadoConexion.CONECTADO, estadoConexion(hayRed = true, falloSostenido = false))
+        assertNull(textoConexion(EstadoConexion.CONECTADO, 3))
+        assertEquals("Sin conexión a internet", textoConexion(EstadoConexion.SIN_RED, 0))
+        assertEquals("Sin conexión a internet · 1 mensaje sin enviar", textoConexion(EstadoConexion.SIN_RED, 1))
+        assertEquals("Sin conexión con el servidor. Reintentando… · 2 mensajes sin enviar", textoConexion(EstadoConexion.SIN_SERVIDOR, 2))
+    }
+}
+
+class ActualizacionTest {
+    @Test
+    fun modoGuardadoYValorPorDefecto() {
+        assertEquals(Actualizacion.AL_MOMENTO, Actualizacion.de("al_momento"))
+        assertEquals(Actualizacion.PERIODICA, Actualizacion.de(null))
+        assertEquals(Actualizacion.PERIODICA, Actualizacion.de("otra"))
+    }
+
+    @Test
+    fun soloSeRetieneElProcesadorSiHayEventos() {
+        assertEquals(2_000L, milisDespierto(200))
+        assertEquals(20_000L, milisDespierto(1024))
+    }
+
+    @Test
+    fun conexionMuertaTrasNoventaSegundos() {
+        assertFalse(conexionMuerta(ultimaRespuesta = 0, ahora = 60_000))
+        assertTrue(conexionMuerta(ultimaRespuesta = 0, ahora = 91_000))
+    }
+
+    @Test
+    fun laSalaAbiertaNoAvisaYRetiraSuNotificacion() {
+        val d = decidirAvisos(mapOf("!a" to setOf("1"), "!b" to setOf("2")), emptySet(), activas = setOf("!a"), abierta = "!a")
+        assertEquals(mapOf("!b" to true), d.mostrar)
+        assertEquals(setOf("!a"), d.quitar)
+    }
+}
