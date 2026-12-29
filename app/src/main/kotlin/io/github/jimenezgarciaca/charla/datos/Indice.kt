@@ -20,6 +20,8 @@ import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.events.ClientEvent
 import de.connect2x.trixnity.core.model.events.m.RelatesTo
+import de.connect2x.trixnity.core.model.events.RedactedRoomEventContent
+import de.connect2x.trixnity.core.model.events.m.room.RedactionEventContent
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
 import io.github.jimenezgarciaca.charla.logica.palabrasConsulta
 import io.github.jimenezgarciaca.charla.logica.patronLike
@@ -109,6 +111,13 @@ object Indice {
         return rel.eventId to nuevo.trim().take(4000)
     }
 
+    /** Mensaje eliminado: el propio evento si ya llega vacío, o el que señala una orden de borrado. */
+    private fun borrado(e: TimelineEvent): EventId? = when (val c = e.content?.getOrNull() ?: e.event.content) {
+        is RedactionEventContent -> c.redacts
+        is RedactedRoomEventContent -> e.eventId
+        else -> null
+    }
+
     // Lo ya escrito desde que arrancó la app (evento y huella del texto), para no repetirlo en cada cambio de la lista.
     private val escritos = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
@@ -118,7 +127,8 @@ object Indice {
             .filter { (e, texto) -> escritos[e.eventId.full] != texto.hashCode() }
         val ediciones = eventos.filter { !escritos.containsKey(it.eventId.full) }
             .mapNotNull { e -> edicion(e)?.let { e to it } }
-        if (filas.isEmpty() && ediciones.isEmpty()) return@withContext
+        val borrados = eventos.mapNotNull { e -> borrado(e)?.let { e.roomId.full to it.full } }
+        if (filas.isEmpty() && ediciones.isEmpty() && borrados.isEmpty()) return@withContext
         val app = context.applicationContext
         withContext(hilo) {
             runCatching {
@@ -137,18 +147,29 @@ object Indice {
                             s.reset()
                         }
                     }
-                    c.prepare("UPDATE mensajes SET texto = ?, plegado = ? WHERE sala = ? AND evento = ?").use { s ->
+                    c.prepare("UPDATE mensajes SET texto = ?, plegado = ? WHERE sala = ? AND evento = ? AND autor = ?").use { s ->
                         for ((e, cambio) in ediciones) {
                             val (evento, texto) = cambio
                             s.bindText(1, texto)
                             s.bindText(2, plegar(texto))
                             s.bindText(3, e.roomId.full)
                             s.bindText(4, evento.full)
+                            // Solo vale la edición de quien escribió el mensaje, como en la conversación.
+                            s.bindText(5, e.sender.full)
+                            s.step()
+                            s.reset()
+                        }
+                    }
+                    c.prepare("DELETE FROM mensajes WHERE sala = ? AND evento = ?").use { s ->
+                        for ((sala, evento) in borrados) {
+                            s.bindText(1, sala)
+                            s.bindText(2, evento)
                             s.step()
                             s.reset()
                         }
                     }
                     c.execSQL("COMMIT")
+                    for ((_, evento) in borrados) escritos.remove(evento)
                     for ((e, texto) in filas) escritos[e.eventId.full] = texto.hashCode()
                     // Una edición solo se da por hecha si su original ya estaba en el índice.
                     for ((e, cambio) in ediciones) if (escritos.containsKey(cambio.first.full)) escritos[e.eventId.full] = 0

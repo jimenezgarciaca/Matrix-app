@@ -65,6 +65,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
@@ -73,6 +74,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -584,7 +586,7 @@ fun PantallaConversacion(
                     modifier = Modifier.size(48.dp),
                 ) { Icon(Iconos.Clip, contentDescription = "Adjuntar") }
                 DropdownMenu(
-                    expanded = menuAdjuntar,
+                    expanded = menuAdjuntar && !conBloqueo(),
                     onDismissRequest = { menuAdjuntar = false },
                     shape = RoundedCornerShape(20.dp),
                 ) {
@@ -706,6 +708,7 @@ private fun Burbuja(
     val tinta = if (propio) colores.onPrimaryContainer else colores.onSurface
     val forma = if (propio) RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp) else RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp)
     val abrirEnlace = LocalUriHandler.current
+    var enlaceDudoso by remember { mutableStateOf<String?>(null) }
     val coloresTexto = ColoresTexto(
         enlace = if (propio) colores.onPrimaryContainer else colores.primary,
         mencion = if (propio) colores.onPrimaryContainer else colores.primary,
@@ -716,7 +719,12 @@ private fun Burbuja(
     val contenidoTexto = contenido?.getOrNull() as? RoomMessageEventContent
     val enriquecido = remember(contenidoTexto, cuerpo, aviso, coloresTexto) {
         if (aviso || contenidoTexto == null) AnnotatedString(cuerpo)
-        else textoMensaje(contenidoTexto, cuerpo, cliente.userId.full, coloresTexto) { url -> runCatching { abrirEnlace.openUri(url) } }
+        else textoMensaje(contenidoTexto, cuerpo, cliente.userId.full, coloresTexto) { url, enganoso ->
+            if (enganoso) enlaceDudoso = url else runCatching { abrirEnlace.openUri(url) }
+        }
+    }
+    enlaceDudoso?.let { url ->
+        AvisoEnlace(url, onCerrar = { enlaceDudoso = null }) { runCatching { abrirEnlace.openUri(url) } }
     }
 
     // Deslizar hacia la derecha para responder.
@@ -819,7 +827,7 @@ private fun Burbuja(
                         }
                     }
                 }
-                DropdownMenu(expanded = menuMensaje, onDismissRequest = { menuMensaje = false }) {
+                DropdownMenu(expanded = menuMensaje && !conBloqueo(), onDismissRequest = { menuMensaje = false }) {
                     FilaEmojisMenu(reacciones) { clave -> menuMensaje = false; tocarReaccion(clave) }
                     DropdownMenuItem(
                         text = { Text("Responder") },
@@ -838,6 +846,19 @@ private fun Burbuja(
             if (reacciones.isNotEmpty()) FilaReacciones(reacciones, propio, anchoMaximo, tocarReaccion)
         }
     }
+}
+
+/** El texto del enlace muestra un sitio y la dirección es otra. */
+@Composable
+private fun AvisoEnlace(url: String, onCerrar: () -> Unit, onAbrir: () -> Unit) {
+    if (conBloqueo()) return
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { Text("Este enlace lleva a otro sitio") },
+        text = { Text(url.take(300)) },
+        confirmButton = { TextButton(onClick = { onCerrar(); onAbrir() }) { Text("Abrir") } },
+        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } },
+    )
 }
 
 /** Texto con la hora al final de la última línea si cabe; si no, debajo a la derecha (como en WhatsApp). */

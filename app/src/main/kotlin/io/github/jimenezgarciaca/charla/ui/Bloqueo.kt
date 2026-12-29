@@ -48,6 +48,13 @@ fun ConBloqueo(actividad: Activity, contenido: @Composable () -> Unit) {
     }
 }
 
+/**
+ * Si la app está bloqueada. Los menús y los diálogos van en ventanas propias, por encima de la pantalla de bloqueo:
+ * no se muestran mientras lo esté.
+ */
+@Composable
+fun conBloqueo(): Boolean = Bloqueo.bloqueada.collectAsState().value
+
 @Composable
 private fun PantallaBloqueo(actividad: Activity) {
     var error by remember { mutableStateOf<String?>(null) }
