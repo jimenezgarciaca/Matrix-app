@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -219,8 +221,10 @@ object Archivos {
         }
     }
 
-    /** Al cerrar sesión no quedan copias de archivos. */
-    fun borrarCopias(context: Context) {
+    /** Al cerrar sesión no quedan copias de archivos, tampoco de lo que se esté descargando. */
+    suspend fun borrarCopias(context: Context) {
+        ambito.coroutineContext.job.children.toList().forEach { it.cancelAndJoin() }
+        limiteServidor = null
         File(context.applicationContext.cacheDir, CARPETA).deleteRecursively()
     }
 

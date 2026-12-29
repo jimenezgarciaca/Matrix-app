@@ -10,18 +10,21 @@ fun limiteSubida(servidor: Long?): Long =
     if (servidor == null || servidor <= 0) MAX_ARCHIVO else minOf(servidor, MAX_ARCHIVO)
 
 /**
- * Nombre de archivo seguro para guardarlo en disco: solo el último segmento de la ruta, sin caracteres de control
+ * Nombre de archivo seguro para guardarlo en disco: solo el último segmento de la ruta, sin caracteres de control,
+ * sin marcas de dirección del texto (con ellas «facturaexe.pdf» puede ser un .exe)
  * ni reservados, sin puntos ni espacios en los extremos y de 120 caracteres como mucho (se conserva la extensión).
  */
 fun nombreSeguro(nombre: String?, porDefecto: String = "archivo"): String {
     val ultimo = nombre.orEmpty().substringAfterLast('/').substringAfterLast('\\')
-    val limpio = ultimo.filter { it >= ' ' && it != '\u007f' && it !in "<>:\"|?*" }.trim(' ', '.')
+    val limpio = ultimo.filter { it >= ' ' && it != '\u007f' && !it.category.esFormato && it !in "<>:\"|?*" }.trim(' ', '.')
     if (limpio.isEmpty()) return porDefecto
     if (limpio.length <= 120) return limpio
     val ext = extensionDe(limpio)
     return if (ext.isEmpty() || ext.length > 10) limpio.take(120)
     else limpio.take(120 - ext.length - 1).trimEnd(' ', '.') + "." + ext
 }
+
+private val CharCategory.esFormato get() = this == CharCategory.FORMAT
 
 /** Extensión sin el punto, tal como viene; vacía si no hay. */
 fun extensionDe(nombre: String): String {

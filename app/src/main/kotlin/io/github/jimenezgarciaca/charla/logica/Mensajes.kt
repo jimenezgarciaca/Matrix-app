@@ -1,5 +1,6 @@
 package io.github.jimenezgarciaca.charla.logica
 
+import java.net.URI
 import java.net.URLDecoder
 import java.text.Normalizer
 import java.util.Locale
@@ -106,6 +107,15 @@ fun usuarioDeEnlace(url: String): String? {
 /** Enlaces que se pueden abrir al tocarlos. */
 fun enlaceAbrible(url: String): Boolean =
     url.startsWith("https://", ignoreCase = true) || url.startsWith("mailto:", ignoreCase = true)
+
+private val PARECE_DIRECCION = Regex("^(?:https?://)?((?:[\\p{L}\\p{N}-]+\\.)+\\p{L}{2,})(?:[/:?#].*)?$", RegexOption.IGNORE_CASE)
+
+/** El texto de un enlace parece la dirección de un sitio, pero el enlace lleva a otro. */
+fun enlaceEnganoso(texto: String, url: String): Boolean {
+    val visto = PARECE_DIRECCION.find(texto.trim())?.groupValues?.get(1)?.lowercase(Locale.ROOT)?.removePrefix("www.") ?: return false
+    val destino = runCatching { URI(url).host }.getOrNull()?.lowercase(Locale.ROOT)?.removePrefix("www.") ?: return true
+    return visto != destino
+}
 
 /** Direcciones sueltas de un texto plano, con su posición, para enlazarlas al mostrarlo. */
 fun direcciones(texto: String): List<Pair<IntRange, String>> =

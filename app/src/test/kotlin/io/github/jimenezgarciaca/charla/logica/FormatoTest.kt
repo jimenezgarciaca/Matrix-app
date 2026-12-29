@@ -249,6 +249,15 @@ class ArchivosTest {
         assertEquals("archivo", nombreSeguro(".."))
         assertEquals("archivo", nombreSeguro(null))
         assertEquals("ab", nombreSeguro("a<>:\"|?*b"))
+        assertEquals("facturafdp.exe", nombreSeguro("factura\u202Efdp.exe"))
+    }
+
+    @Test
+    fun enlaceCuyoTextoMuestraOtroSitio() {
+        assertTrue(enlaceEnganoso("https://banco.example", "https://otro.example/entrar"))
+        assertTrue(enlaceEnganoso("banco.example/clientes", "https://otro.example"))
+        assertFalse(enlaceEnganoso("www.banco.example", "https://banco.example/x"))
+        assertFalse(enlaceEnganoso("pincha aquí", "https://otro.example"))
     }
 
     @Test
