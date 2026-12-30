@@ -147,6 +147,7 @@ import io.github.jimenezgarciaca.charla.logica.UMBRAL_RESPONDER_DP
 import io.github.jimenezgarciaca.charla.logica.combinarConGuardada
 import io.github.jimenezgarciaca.charla.logica.etiquetaExtension
 import io.github.jimenezgarciaca.charla.logica.tamanoLegible
+import io.github.jimenezgarciaca.charla.logica.unirTexto
 import io.github.jimenezgarciaca.charla.logica.desplazamientoDeslizar
 import io.github.jimenezgarciaca.charla.logica.extractoCita
 import io.github.jimenezgarciaca.charla.logica.horaMensaje
@@ -280,6 +281,17 @@ fun PantallaConversacion(
     val teclado = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     val enviandoImagenes by Imagenes.enviando.collectAsState()
+    // Lo compartido desde otra app con esta conversación: el texto pasa al campo y los adjuntos esperan a «Enviar».
+    val recibido by sesion.compartido.collectAsState()
+    val compartido = recibido?.takeIf { it.sala == idSala.full }
+    LaunchedEffect(compartido) {
+        val c = compartido ?: return@LaunchedEffect
+        if (c.texto.isNotEmpty()) {
+            val texto = unirTexto(campo.text, c.texto)
+            campo = TextFieldValue(texto, TextRange(texto.length))
+        }
+        sesion.compartido.value = if (c.adjuntos.isEmpty()) null else c.copy(texto = "")
+    }
     val descargas by Archivos.descargas.collectAsState()
     var aviso by remember { mutableStateOf<String?>(null) }
     var menuAdjuntar by remember { mutableStateOf(false) }
@@ -558,6 +570,9 @@ fun PantallaConversacion(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
         }
+        if (compartido != null && compartido.adjuntos.isNotEmpty()) {
+            BarraCompartido(compartido) { sesion.compartido.value = null }
+        }
         respondiendo?.let { citado ->
             BarraRespuesta(cliente, idSala, citado) { respondiendo = null }
         }
@@ -616,6 +631,12 @@ fun PantallaConversacion(
             FilledIconButton(
                 onClick = {
                     val cuerpo = campo.text.trim()
+                    if (compartido != null && editando == null) {
+                        sesion.compartido.value = null
+                        aviso = null
+                        bajarAlPropio = true
+                        Archivos.enviarVarios(context, cliente, idSala, compartido.adjuntos) { aviso = it }
+                    }
                     if (cuerpo.isNotEmpty()) {
                         campo = TextFieldValue("")
                         val original = editando
@@ -633,7 +654,7 @@ fun PantallaConversacion(
                         if (original == null) ambito.launch { lista.scrollToItem(0) }
                     }
                 },
-                enabled = campo.text.isNotBlank(),
+                enabled = campo.text.isNotBlank() || (compartido != null && editando == null),
                 modifier = Modifier.size(48.dp),
             ) { Icon(Iconos.Enviar, contentDescription = "Enviar") }
         }

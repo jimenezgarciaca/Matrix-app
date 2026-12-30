@@ -244,7 +244,7 @@ private fun AvisoVerificacion(onVerificar: () -> Unit) {
 }
 
 @Composable
-private fun FilaSala(cliente: MatrixClient, sala: Room, consulta: String, onAbrir: (RoomId) -> Unit) {
+internal fun FilaSala(cliente: MatrixClient, sala: Room, consulta: String, onAbrir: (RoomId) -> Unit) {
     val nombre = nombreSala(cliente, sala)
     if (!coincide(nombre, consulta)) return
 

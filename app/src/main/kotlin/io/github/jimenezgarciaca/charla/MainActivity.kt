@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import io.github.jimenezgarciaca.charla.datos.Avisos
 import io.github.jimenezgarciaca.charla.datos.Bloqueo
+import io.github.jimenezgarciaca.charla.datos.Compartir
 import io.github.jimenezgarciaca.charla.logica.esIdSala
 import io.github.jimenezgarciaca.charla.ui.App
 import io.github.jimenezgarciaca.charla.ui.ConBloqueo
@@ -21,13 +22,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Sin miniatura en la vista de apps recientes; las capturas de pantalla siguen permitidas.
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
-        if (savedInstanceState == null) abrirSalaDe(intent)
+        if (savedInstanceState == null) atender(intent)
         setContent { TemaCharla { ConBloqueo(this) { App(sesion) } } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        abrirSalaDe(intent)
+        atender(intent)
+    }
+
+    private fun atender(intent: Intent?) {
+        if (intent != null && Compartir.esCompartir(intent)) sesion.recibir(intent) else abrirSalaDe(intent)
     }
 
     /** Al tocar una notificación se abre su sala. El dato se valida: la actividad es exportada. */

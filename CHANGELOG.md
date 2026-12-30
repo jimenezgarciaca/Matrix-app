@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.12.0
+
+- Charla aparece al compartir desde otras apps: texto, enlaces, fotos y archivos, de uno en uno o varios a la vez (hasta 30). Primero se elige la conversación y allí se revisa antes de enviar.
+
 ## 0.11.1
 
 - Los menús y diálogos abiertos ya no quedan por encima de la pantalla de bloqueo.

@@ -122,9 +122,14 @@ object Imagenes {
      * el lado mayor a 2560 px. Devuelve el error por [alFallar].
      */
     fun enviar(context: Context, cliente: MatrixClient, sala: RoomId, uri: Uri, alFallar: (String) -> Unit) {
+        ambito.launch { enviarUna(context, cliente, sala, uri, alFallar) }
+    }
+
+    /** Igual que [enviar], y vuelve cuando la imagen está en la cola de envío: para mandar varias en orden. */
+    suspend fun enviarUna(context: Context, cliente: MatrixClient, sala: RoomId, uri: Uri, alFallar: (String) -> Unit) {
         val app = context.applicationContext
         _enviando.update { it + 1 }
-        ambito.launch {
+        withContext(Dispatchers.Default) {
             try {
                 val p = preparar(app, uri)
                 cliente.room.sendMessage(sala) {
