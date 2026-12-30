@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -70,52 +72,64 @@ object Archivos {
 
     /** Envía el archivo elegido en el selector del sistema, tal cual y sin cargarlo entero en memoria. */
     fun enviar(context: Context, cliente: MatrixClient, sala: RoomId, uri: Uri, avisar: (String) -> Unit) {
-        val app = context.applicationContext
+        ambito.launch { enviarUno(context, cliente, sala, uri, avisar) }
+    }
+
+    /** Fotos y archivos compartidos desde otra app, de uno en uno y en su orden. */
+    fun enviarVarios(context: Context, cliente: MatrixClient, sala: RoomId, adjuntos: List<Adjunto>, avisar: (String) -> Unit) {
         ambito.launch {
-            try {
-                val resolver = app.contentResolver
-                var nombre: String? = null
-                var tamano: Long? = null
-                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) {
-                        nombre = c.getString(0)
-                        tamano = if (c.isNull(1)) null else c.getLong(1)
-                    }
-                }
-                val maximo = limite(cliente)
-                if ((tamano ?: 0) > maximo) {
-                    avisar("El archivo pasa de ${tamanoLegible(maximo)}")
-                    return@launch
-                }
-                val nombreFinal = nombreSeguro(nombre)
-                val tipo = resolver.getType(uri) ?: tipoPorExtension(nombreFinal)
-                val contenido = flow {
-                    val entrada = resolver.openInputStream(uri) ?: throw IOException("sin contenido")
-                    entrada.use { s ->
-                        val buf = ByteArray(BLOQUE)
-                        var total = 0L
-                        while (true) {
-                            val n = s.read(buf)
-                            if (n < 0) break
-                            total += n
-                            if (total > maximo) throw IOException("demasiado grande")
-                            emit(buf.copyOf(n))
-                        }
-                    }
-                }.flowOn(Dispatchers.IO)
-                cliente.room.sendMessage(sala) {
-                    file(
-                        body = nombreFinal,
-                        file = contenido,
-                        fileName = nombreFinal,
-                        type = runCatching { ContentType.parse(tipo) }.getOrDefault(ContentType.Application.OctetStream),
-                        size = tamano,
-                    )
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "No se pudo enviar un archivo: ${e.javaClass.simpleName}")
-                avisar("No se ha podido enviar el archivo")
+            for (a in adjuntos) {
+                if (a.foto) Imagenes.enviarUna(context, cliente, sala, a.uri, avisar)
+                else enviarUno(context, cliente, sala, a.uri, avisar)
             }
+        }
+    }
+
+    private suspend fun enviarUno(context: Context, cliente: MatrixClient, sala: RoomId, uri: Uri, avisar: (String) -> Unit) {
+        val app = context.applicationContext
+        try {
+            val resolver = app.contentResolver
+            var nombre: String? = null
+            var tamano: Long? = null
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    nombre = c.getString(0)
+                    tamano = if (c.isNull(1)) null else c.getLong(1)
+                }
+            }
+            val maximo = limite(cliente)
+            if ((tamano ?: 0) > maximo) {
+                avisar("El archivo pasa de ${tamanoLegible(maximo)}")
+                return
+            }
+            val nombreFinal = nombreSeguro(nombre)
+            val tipo = resolver.getType(uri) ?: tipoPorExtension(nombreFinal)
+            val contenido = flow {
+                val entrada = resolver.openInputStream(uri) ?: throw IOException("sin contenido")
+                entrada.use { s ->
+                    val buf = ByteArray(BLOQUE)
+                    var total = 0L
+                    while (true) {
+                        val n = s.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > maximo) throw IOException("demasiado grande")
+                        emit(buf.copyOf(n))
+                    }
+                }
+            }.flowOn(Dispatchers.IO)
+            cliente.room.sendMessage(sala) {
+                file(
+                    body = nombreFinal,
+                    file = contenido,
+                    fileName = nombreFinal,
+                    type = runCatching { ContentType.parse(tipo) }.getOrDefault(ContentType.Application.OctetStream),
+                    size = tamano,
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo enviar un archivo: ${e.javaClass.simpleName}")
+            avisar("No se ha podido enviar el archivo")
         }
     }
 
@@ -219,8 +233,10 @@ object Archivos {
         }
     }
 
-    /** Al cerrar sesión no quedan copias de archivos. */
-    fun borrarCopias(context: Context) {
+    /** Al cerrar sesión no quedan copias de archivos, tampoco de lo que se esté descargando. */
+    suspend fun borrarCopias(context: Context) {
+        ambito.coroutineContext.job.children.toList().forEach { it.cancelAndJoin() }
+        limiteServidor = null
         File(context.applicationContext.cacheDir, CARPETA).deleteRecursively()
     }
 

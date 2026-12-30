@@ -60,6 +60,7 @@ import io.github.jimenezgarciaca.charla.datos.Resultado
 import io.github.jimenezgarciaca.charla.logica.FORMATO_HTML
 import io.github.jimenezgarciaca.charla.logica.direcciones
 import io.github.jimenezgarciaca.charla.logica.enlaceAbrible
+import io.github.jimenezgarciaca.charla.logica.enlaceEnganoso
 import io.github.jimenezgarciaca.charla.logica.etiquetaFecha
 import io.github.jimenezgarciaca.charla.logica.fragmento
 import io.github.jimenezgarciaca.charla.logica.palabrasConsulta
@@ -83,9 +84,13 @@ data class ColoresTexto(val enlace: Color, val mencion: Color, val fondoMencion:
  * Texto de un mensaje para mostrarlo: el HTML de otros clientes (negrita, cursiva, enlaces, listas, menciones) o el
  * texto plano con las direcciones enlazadas. Solo se abren enlaces `https` y `mailto`; las menciones no se abren.
  */
-fun textoMensaje(c: RoomMessageEventContent, plano: String, miUsuario: String, colores: ColoresTexto, abrir: (String) -> Unit): AnnotatedString {
+fun textoMensaje(c: RoomMessageEventContent, plano: String, miUsuario: String, colores: ColoresTexto, abrir: (url: String, enganoso: Boolean) -> Unit): AnnotatedString {
     val estiloEnlace = TextLinkStyles(SpanStyle(color = colores.enlace, textDecoration = TextDecoration.Underline))
-    val alTocar = LinkInteractionListener { l -> (l as? LinkAnnotation.Url)?.url?.let { if (enlaceAbrible(it)) abrir(it) } }
+    // Direcciones cuyo texto a la vista es el de otro sitio: se avisa antes de abrirlas.
+    val enganosas = mutableSetOf<String>()
+    val alTocar = LinkInteractionListener { l ->
+        (l as? LinkAnnotation.Url)?.url?.let { if (enlaceAbrible(it)) abrir(it, it in enganosas) }
+    }
     val html = if (c.format == FORMATO_HTML) c.formattedBody?.let { prepararHtmlRecibido(it) } else null
     val base = if (html != null) {
         runCatching { AnnotatedString.fromHtml(html, linkStyles = estiloEnlace, linkInteractionListener = alTocar) }.getOrNull()
@@ -103,6 +108,7 @@ fun textoMensaje(c: RoomMessageEventContent, plano: String, miUsuario: String, c
         append(recortado)
         for (r in recortado.getLinkAnnotations(0, recortado.length)) {
             val url = (r.item as? LinkAnnotation.Url)?.url ?: continue
+            if (enlaceEnganoso(recortado.text.substring(r.start, r.end), url)) enganosas += url
             val usuario = usuarioDeEnlace(url) ?: continue
             val propia = usuario == miUsuario
             addStyle(

@@ -85,6 +85,13 @@ private fun Principal(cliente: MatrixClient, sesion: Sesion) {
         if (cliente.room.getById(RoomId(id)).first() != null) pantalla = SALA + id
     }
 
+    // Lo compartido desde otra app: primero se elige la conversación; al salir de ella sin enviarlo, se descarta.
+    val compartido by sesion.compartido.collectAsState()
+    LaunchedEffect(pantalla) {
+        val sala = sesion.compartido.value?.sala ?: return@LaunchedEffect
+        if (pantalla != SALA + sala && !pantalla.startsWith(IMAGEN + sala)) sesion.compartido.value = null
+    }
+
     // Si otra sesión pide verificar esta, se abre la pantalla de verificación.
     val activa by cliente.verification.activeDeviceVerification.collectAsState()
     LaunchedEffect(activa) { if (activa != null) pantalla = VERIFICAR }
@@ -94,6 +101,21 @@ private fun Principal(cliente: MatrixClient, sesion: Sesion) {
         pantalla = if (pantalla.startsWith(IMAGEN)) SALA + pantalla.removePrefix(IMAGEN).substringBefore('|') else SALAS
     }
     BackHandler(enabled = pantalla != SALAS, onBack = volver)
+
+    val porRepartir = compartido?.takeIf { it.sala == null }
+    if (porRepartir != null) {
+        BackHandler { sesion.compartido.value = null }
+        PantallaCompartir(
+            cliente = cliente,
+            compartido = porRepartir,
+            onElegir = { sala ->
+                pantalla = SALA + sala.full
+                sesion.compartido.value = porRepartir.copy(sala = sala.full)
+            },
+            onCancelar = { sesion.compartido.value = null },
+        )
+        return
+    }
 
     when {
         pantalla == VERIFICAR -> PantallaVerificacion(cliente, onSalir = { pantalla = SALAS })

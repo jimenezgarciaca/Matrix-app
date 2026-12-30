@@ -1,5 +1,18 @@
 # Cambios
 
+## 0.12.0
+
+- Charla aparece al compartir desde otras apps: texto, enlaces, fotos y archivos, de uno en uno o varios a la vez (hasta 30). Primero se elige la conversación y allí se revisa antes de enviar.
+
+## 0.11.1
+
+- Los menús y diálogos abiertos ya no quedan por encima de la pantalla de bloqueo.
+- El buscador olvida los mensajes eliminados y solo acepta ediciones del autor del mensaje.
+- Aviso al tocar un enlace cuyo texto muestra la dirección de otro sitio.
+- Los nombres de archivo recibidos no pueden ocultar su extensión.
+- Al cerrar sesión se cancelan las descargas en curso.
+- Dependencias actualizadas.
+
 ## 0.11.0
 
 - Reacciones: se ven bajo cada mensaje con su número (la propia, resaltada); tocar una la pone o la quita. Fila de seis emojis en el menú de pulsación larga, que ahora también sale en imágenes y archivos.

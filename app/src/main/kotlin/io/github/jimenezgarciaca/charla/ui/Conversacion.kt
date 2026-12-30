@@ -65,6 +65,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
@@ -73,6 +74,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -145,6 +147,7 @@ import io.github.jimenezgarciaca.charla.logica.UMBRAL_RESPONDER_DP
 import io.github.jimenezgarciaca.charla.logica.combinarConGuardada
 import io.github.jimenezgarciaca.charla.logica.etiquetaExtension
 import io.github.jimenezgarciaca.charla.logica.tamanoLegible
+import io.github.jimenezgarciaca.charla.logica.unirTexto
 import io.github.jimenezgarciaca.charla.logica.desplazamientoDeslizar
 import io.github.jimenezgarciaca.charla.logica.extractoCita
 import io.github.jimenezgarciaca.charla.logica.horaMensaje
@@ -278,6 +281,17 @@ fun PantallaConversacion(
     val teclado = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     val enviandoImagenes by Imagenes.enviando.collectAsState()
+    // Lo compartido desde otra app con esta conversación: el texto pasa al campo y los adjuntos esperan a «Enviar».
+    val recibido by sesion.compartido.collectAsState()
+    val compartido = recibido?.takeIf { it.sala == idSala.full }
+    LaunchedEffect(compartido) {
+        val c = compartido ?: return@LaunchedEffect
+        if (c.texto.isNotEmpty()) {
+            val texto = unirTexto(campo.text, c.texto)
+            campo = TextFieldValue(texto, TextRange(texto.length))
+        }
+        sesion.compartido.value = if (c.adjuntos.isEmpty()) null else c.copy(texto = "")
+    }
     val descargas by Archivos.descargas.collectAsState()
     var aviso by remember { mutableStateOf<String?>(null) }
     var menuAdjuntar by remember { mutableStateOf(false) }
@@ -556,6 +570,9 @@ fun PantallaConversacion(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
         }
+        if (compartido != null && compartido.adjuntos.isNotEmpty()) {
+            BarraCompartido(compartido) { sesion.compartido.value = null }
+        }
         respondiendo?.let { citado ->
             BarraRespuesta(cliente, idSala, citado) { respondiendo = null }
         }
@@ -584,7 +601,7 @@ fun PantallaConversacion(
                     modifier = Modifier.size(48.dp),
                 ) { Icon(Iconos.Clip, contentDescription = "Adjuntar") }
                 DropdownMenu(
-                    expanded = menuAdjuntar,
+                    expanded = menuAdjuntar && !conBloqueo(),
                     onDismissRequest = { menuAdjuntar = false },
                     shape = RoundedCornerShape(20.dp),
                 ) {
@@ -614,6 +631,12 @@ fun PantallaConversacion(
             FilledIconButton(
                 onClick = {
                     val cuerpo = campo.text.trim()
+                    if (compartido != null && editando == null) {
+                        sesion.compartido.value = null
+                        aviso = null
+                        bajarAlPropio = true
+                        Archivos.enviarVarios(context, cliente, idSala, compartido.adjuntos) { aviso = it }
+                    }
                     if (cuerpo.isNotEmpty()) {
                         campo = TextFieldValue("")
                         val original = editando
@@ -631,7 +654,7 @@ fun PantallaConversacion(
                         if (original == null) ambito.launch { lista.scrollToItem(0) }
                     }
                 },
-                enabled = campo.text.isNotBlank(),
+                enabled = campo.text.isNotBlank() || (compartido != null && editando == null),
                 modifier = Modifier.size(48.dp),
             ) { Icon(Iconos.Enviar, contentDescription = "Enviar") }
         }
@@ -706,6 +729,7 @@ private fun Burbuja(
     val tinta = if (propio) colores.onPrimaryContainer else colores.onSurface
     val forma = if (propio) RoundedCornerShape(18.dp, 4.dp, 18.dp, 18.dp) else RoundedCornerShape(4.dp, 18.dp, 18.dp, 18.dp)
     val abrirEnlace = LocalUriHandler.current
+    var enlaceDudoso by remember { mutableStateOf<String?>(null) }
     val coloresTexto = ColoresTexto(
         enlace = if (propio) colores.onPrimaryContainer else colores.primary,
         mencion = if (propio) colores.onPrimaryContainer else colores.primary,
@@ -716,7 +740,12 @@ private fun Burbuja(
     val contenidoTexto = contenido?.getOrNull() as? RoomMessageEventContent
     val enriquecido = remember(contenidoTexto, cuerpo, aviso, coloresTexto) {
         if (aviso || contenidoTexto == null) AnnotatedString(cuerpo)
-        else textoMensaje(contenidoTexto, cuerpo, cliente.userId.full, coloresTexto) { url -> runCatching { abrirEnlace.openUri(url) } }
+        else textoMensaje(contenidoTexto, cuerpo, cliente.userId.full, coloresTexto) { url, enganoso ->
+            if (enganoso) enlaceDudoso = url else runCatching { abrirEnlace.openUri(url) }
+        }
+    }
+    enlaceDudoso?.let { url ->
+        AvisoEnlace(url, onCerrar = { enlaceDudoso = null }) { runCatching { abrirEnlace.openUri(url) } }
     }
 
     // Deslizar hacia la derecha para responder.
@@ -819,7 +848,7 @@ private fun Burbuja(
                         }
                     }
                 }
-                DropdownMenu(expanded = menuMensaje, onDismissRequest = { menuMensaje = false }) {
+                DropdownMenu(expanded = menuMensaje && !conBloqueo(), onDismissRequest = { menuMensaje = false }) {
                     FilaEmojisMenu(reacciones) { clave -> menuMensaje = false; tocarReaccion(clave) }
                     DropdownMenuItem(
                         text = { Text("Responder") },
@@ -838,6 +867,19 @@ private fun Burbuja(
             if (reacciones.isNotEmpty()) FilaReacciones(reacciones, propio, anchoMaximo, tocarReaccion)
         }
     }
+}
+
+/** El texto del enlace muestra un sitio y la dirección es otra. */
+@Composable
+private fun AvisoEnlace(url: String, onCerrar: () -> Unit, onAbrir: () -> Unit) {
+    if (conBloqueo()) return
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { Text("Este enlace lleva a otro sitio") },
+        text = { Text(url.take(300)) },
+        confirmButton = { TextButton(onClick = { onCerrar(); onAbrir() }) { Text("Abrir") } },
+        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } },
+    )
 }
 
 /** Texto con la hora al final de la última línea si cabe; si no, debajo a la derecha (como en WhatsApp). */

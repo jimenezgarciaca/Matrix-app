@@ -1,6 +1,8 @@
 package io.github.jimenezgarciaca.charla.datos
 
 import android.content.Context
+import android.content.Intent
+import android.widget.Toast
 import android.os.SystemClock
 import android.util.Log
 import androidx.room3.Room
@@ -97,6 +99,19 @@ class Sesion(private val app: Context) {
     /** Sala que abrir al tocar una notificación. */
     val salaPendiente = MutableStateFlow<String?>(null)
 
+    /** Lo que ha compartido otra app y aún no se ha enviado ni descartado. Solo en memoria. */
+    val compartido = MutableStateFlow<Compartido?>(null)
+
+    fun recibir(intent: Intent) {
+        ambito.launch(Dispatchers.IO) {
+            val c = Compartir.leer(app, intent)
+            compartido.value = c
+            if (c == null) withContext(Dispatchers.Main) {
+                Toast.makeText(app, "Charla no puede enviar eso", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     fun abrir() {
         ambito.launch {
             val inicio = SystemClock.elapsedRealtime()
@@ -173,6 +188,7 @@ class Sesion(private val app: Context) {
             runCatching { cliente.closeSuspending() }
             cerrojoSync.withLock { sincronizando = null }
         }
+        compartido.value = null
         Avisos.retirarTodo(app)
         Conversaciones.vaciar()
         Indice.borrar(app)

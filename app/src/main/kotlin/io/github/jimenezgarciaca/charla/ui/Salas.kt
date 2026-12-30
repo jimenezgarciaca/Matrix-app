@@ -149,7 +149,7 @@ fun PantallaSalas(
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Iconos.Mas, contentDescription = "Más opciones") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenu(expanded = menu && !conBloqueo(), onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
                         text = { Text(cliente.userId.full) },
                         onClick = {},
@@ -204,8 +204,8 @@ fun PantallaSalas(
         }
     }
 
-    if (ajustando) DialogoActualizacion(sesion) { ajustando = false }
-    if (confirmarSalida) {
+    if (ajustando && !conBloqueo()) DialogoActualizacion(sesion) { ajustando = false }
+    if (confirmarSalida && !conBloqueo()) {
         AlertDialog(
             onDismissRequest = { confirmarSalida = false },
             title = { Text("Cerrar sesión") },
@@ -244,7 +244,7 @@ private fun AvisoVerificacion(onVerificar: () -> Unit) {
 }
 
 @Composable
-private fun FilaSala(cliente: MatrixClient, sala: Room, consulta: String, onAbrir: (RoomId) -> Unit) {
+internal fun FilaSala(cliente: MatrixClient, sala: Room, consulta: String, onAbrir: (RoomId) -> Unit) {
     val nombre = nombreSala(cliente, sala)
     if (!coincide(nombre, consulta)) return
 
