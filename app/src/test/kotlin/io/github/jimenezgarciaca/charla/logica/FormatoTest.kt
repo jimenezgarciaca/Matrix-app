@@ -398,6 +398,15 @@ class MensajesTest {
     }
 }
 
+class EliminadosTest {
+    @Test
+    fun soloLosMensajesSeMuestranComoEliminados() {
+        assertTrue(eraMensaje("m.room.message"))
+        assertTrue(eraMensaje("m.room.encrypted"))
+        assertFalse(eraMensaje("m.reaction"))
+    }
+}
+
 class LecturaTest {
     @Test
     fun leidoPorTodosEsElLectorMasAtrasado() {

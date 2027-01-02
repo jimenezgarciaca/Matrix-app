@@ -8,18 +8,30 @@ import de.connect2x.trixnity.client.room.message.reply
 import de.connect2x.trixnity.client.room.message.replace
 import de.connect2x.trixnity.client.room.message.text
 import de.connect2x.trixnity.client.store.TimelineEvent
+import de.connect2x.trixnity.client.store.sender
 import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.UserId
+import de.connect2x.trixnity.core.model.events.m.RelationType
 import io.github.jimenezgarciaca.charla.logica.FORMATO_HTML
 import io.github.jimenezgarciaca.charla.logica.Mencion
 import io.github.jimenezgarciaca.charla.logica.prepararSaliente
 import de.connect2x.trixnity.client.room.message.react
-import de.connect2x.trixnity.client.room.message.redact
+import de.connect2x.trixnity.core.MatrixServerException
+import io.github.jimenezgarciaca.charla.logica.Diagnostico
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Última lista de eventos mostrada en cada sala, solo en memoria. Sirve para que una conversación ya abierta
@@ -53,7 +65,72 @@ object Conversaciones {
 
     /** Retira una reacción propia borrando su evento. */
     fun retirarReaccion(cliente: MatrixClient, sala: RoomId, reaccion: EventId) {
-        ambito.launch { runCatching { cliente.room.sendMessage(sala) { redact(reaccion) } } }
+        ambito.launch { borrar(cliente, sala, reaccion) }
+    }
+
+    private val _eliminando = MutableStateFlow<Set<EventId>>(emptySet())
+    /** Mensajes cuyo borrado está en curso. Tras borrarse siguen aquí: desaparecen de la conversación al sincronizar. */
+    val eliminando: StateFlow<Set<EventId>> = _eliminando.asStateFlow()
+
+    /**
+     * Elimina para todos un mensaje propio y sus ediciones: cada edición es un evento aparte que lleva el texto, y
+     * borrar solo el original la dejaría en el servidor. Primero el original, para que no reaparezca su texto anterior.
+     */
+    fun eliminar(cliente: MatrixClient, sala: RoomId, mensaje: EventId, avisar: (String) -> Unit) {
+        _eliminando.update { it + mensaje }
+        ambito.launch {
+            // Antes de borrar: al procesar el borrado, Trixnity olvida qué ediciones tenía el mensaje.
+            val ediciones = runCatching { edicionesPropias(cliente, sala, mensaje) }.getOrDefault(emptyList())
+            when (borrar(cliente, sala, mensaje)) {
+                Borrado.HECHO -> {
+                    val quedan = ediciones.count { borrar(cliente, sala, it) != Borrado.HECHO }
+                    if (quedan > 0) avisar("Mensaje eliminado, pero alguna de sus ediciones sigue en el servidor")
+                }
+                Borrado.RECHAZADO -> {
+                    _eliminando.update { it - mensaje }
+                    avisar("El servidor no ha permitido eliminar el mensaje")
+                }
+                Borrado.SIN_CONEXION -> {
+                    _eliminando.update { it - mensaje }
+                    avisar("No se ha podido eliminar: sin conexión con el servidor")
+                }
+            }
+        }
+    }
+
+    private enum class Borrado { HECHO, RECHAZADO, SIN_CONEXION }
+
+    /**
+     * Borra un evento con la petición de borrado de Matrix (`/redact`). La cola de envío de Trixnity lo manda como un
+     * mensaje más (`/send`), y Synapse no lo acepta en salas anteriores a la versión 11.
+     */
+    private suspend fun borrar(cliente: MatrixClient, sala: RoomId, evento: EventId): Borrado {
+        // El mismo identificador en cada intento: si el primero llegó, el servidor no lo repite.
+        val envio = UUID.randomUUID().toString()
+        repeat(3) { intento ->
+            if (intento > 0) delay(2_000L * intento)
+            val error = withTimeoutOrNull(15_000) {
+                val r = cliente.api.room.redactEvent(roomId = sala, eventId = evento, reason = null, txnId = envio)
+                if (r.isSuccess) return@withTimeoutOrNull null to true
+                r.exceptionOrNull() to false
+            }
+            if (error?.second == true) return Borrado.HECHO
+            val codigo = (error?.first as? MatrixServerException)?.statusCode?.value
+            Diagnostico.anotar("Borrado no realizado (${codigo ?: "sin respuesta"})")
+            // Un rechazo no cambia por insistir; un límite de peticiones o un fallo del servidor, sí puede.
+            if (codigo != null && codigo != 429 && codigo < 500) return Borrado.RECHAZADO
+            if (codigo != null && intento == 2) return Borrado.RECHAZADO
+        }
+        return Borrado.SIN_CONEXION
+    }
+
+    private suspend fun edicionesPropias(cliente: MatrixClient, sala: RoomId, mensaje: EventId): List<EventId> {
+        val ids = withTimeoutOrNull(2_000) {
+            cliente.room.getTimelineEventRelations(sala, mensaje, RelationType.Replace).first()
+        }?.keys.orEmpty()
+        return ids.filter { id ->
+            withTimeoutOrNull(2_000) { cliente.room.getTimelineEvent(sala, id).filterNotNull().first() }?.sender == cliente.userId
+        }
     }
 
     /** Sustituye el texto de un mensaje propio ya enviado (edición), con su formato y menciones. */

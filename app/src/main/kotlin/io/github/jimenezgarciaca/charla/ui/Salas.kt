@@ -70,7 +70,9 @@ import de.connect2x.trixnity.client.verification.VerificationService.SelfVerific
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.UserId
 import de.connect2x.trixnity.core.model.events.m.room.Membership
+import de.connect2x.trixnity.core.model.events.RedactedRoomEventContent
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
+import io.github.jimenezgarciaca.charla.logica.eraMensaje
 import io.github.jimenezgarciaca.charla.logica.quitarCitaHeredada
 import io.github.jimenezgarciaca.charla.logica.coincide
 import io.github.jimenezgarciaca.charla.logica.etiquetaFecha
@@ -343,6 +345,7 @@ fun textoResumen(e: TimelineEvent): String {
             is RoomMessageEventContent.FileBased.Image -> "Imagen"
             is RoomMessageEventContent.FileBased -> "Archivo: ${c.fileName ?: c.body}"
             is RoomMessageEventContent -> if (c.relatesTo?.replyTo != null || e.relatesTo?.replyTo != null) quitarCitaHeredada(c.body) else c.body
+            is RedactedRoomEventContent -> if (eraMensaje(c.eventType)) "Mensaje eliminado" else ""
             else -> ""
         }
     }

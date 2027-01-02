@@ -41,6 +41,9 @@ fun quitarCitaHeredada(cuerpo: String): String {
     return resto.ifBlank { cuerpo }
 }
 
+/** Un evento borrado de este tipo era un mensaje (y no, por ejemplo, una reacción retirada). */
+fun eraMensaje(tipo: String): Boolean = tipo == "m.room.message" || tipo == "m.room.encrypted"
+
 /** Texto de una línea para citar un mensaje. */
 fun extractoCita(cuerpo: String, maximo: Int = 160): String {
     val plano = cuerpo.replace(Regex("\\s+"), " ").trim()

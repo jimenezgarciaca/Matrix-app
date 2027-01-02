@@ -95,6 +95,13 @@ object Iconos {
         lineTo(16f, 5f); lineTo(5f, 16f); close()
         moveTo(14f, 7f); lineTo(17f, 10f)
     }
+    val Eliminar = icono("eliminar") {
+        moveTo(4f, 7f); lineTo(20f, 7f)
+        moveTo(9f, 7f); lineTo(9f, 4f); lineTo(15f, 4f); lineTo(15f, 7f)
+        moveTo(6f, 7f); lineTo(7f, 20f); lineTo(17f, 20f); lineTo(18f, 7f)
+        moveTo(10f, 11f); lineTo(10f, 16f)
+        moveTo(14f, 11f); lineTo(14f, 16f)
+    }
     val Candado = icono("candado") {
         moveTo(7f, 11f); lineTo(17f, 11f)
         arcTo(2f, 2f, 0f, false, true, 19f, 13f); lineTo(19f, 19f)
