@@ -8,9 +8,11 @@ import de.connect2x.trixnity.client.room.message.reply
 import de.connect2x.trixnity.client.room.message.replace
 import de.connect2x.trixnity.client.room.message.text
 import de.connect2x.trixnity.client.store.TimelineEvent
+import de.connect2x.trixnity.client.store.sender
 import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.UserId
+import de.connect2x.trixnity.core.model.events.m.RelationType
 import io.github.jimenezgarciaca.charla.logica.FORMATO_HTML
 import io.github.jimenezgarciaca.charla.logica.Mencion
 import io.github.jimenezgarciaca.charla.logica.prepararSaliente
@@ -19,7 +21,10 @@ import de.connect2x.trixnity.client.room.message.redact
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Última lista de eventos mostrada en cada sala, solo en memoria. Sirve para que una conversación ya abierta
@@ -54,6 +59,29 @@ object Conversaciones {
     /** Retira una reacción propia borrando su evento. */
     fun retirarReaccion(cliente: MatrixClient, sala: RoomId, reaccion: EventId) {
         ambito.launch { runCatching { cliente.room.sendMessage(sala) { redact(reaccion) } } }
+    }
+
+    /**
+     * Elimina para todos un mensaje propio y sus ediciones: cada edición es un evento aparte que lleva el texto, y
+     * borrar solo el original la dejaría en el servidor. Primero el original, para que no reaparezca su texto anterior.
+     */
+    fun eliminar(cliente: MatrixClient, sala: RoomId, mensaje: EventId) {
+        ambito.launch {
+            // Antes de borrar: al procesar el borrado, Trixnity olvida qué ediciones tenía el mensaje.
+            val ediciones = runCatching { edicionesPropias(cliente, sala, mensaje) }.getOrDefault(emptyList())
+            for (evento in listOf(mensaje) + ediciones) {
+                runCatching { cliente.room.sendMessage(sala) { redact(evento) } }
+            }
+        }
+    }
+
+    private suspend fun edicionesPropias(cliente: MatrixClient, sala: RoomId, mensaje: EventId): List<EventId> {
+        val ids = withTimeoutOrNull(2_000) {
+            cliente.room.getTimelineEventRelations(sala, mensaje, RelationType.Replace).first()
+        }?.keys.orEmpty()
+        return ids.filter { id ->
+            withTimeoutOrNull(2_000) { cliente.room.getTimelineEvent(sala, id).filterNotNull().first() }?.sender == cliente.userId
+        }
     }
 
     /** Sustituye el texto de un mensaje propio ya enviado (edición), con su formato y menciones. */

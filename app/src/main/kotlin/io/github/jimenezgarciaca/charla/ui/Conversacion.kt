@@ -73,6 +73,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -91,6 +92,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -132,6 +134,7 @@ import de.connect2x.trixnity.client.store.sender
 import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.events.ClientEvent
+import de.connect2x.trixnity.core.model.events.m.room.RedactionEventContent
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
 import io.github.jimenezgarciaca.charla.datos.Archivos
 import io.github.jimenezgarciaca.charla.datos.Avisos
@@ -298,6 +301,18 @@ fun PantallaConversacion(
     var porGuardar by remember { mutableStateOf<Pair<String, RoomMessageEventContent.FileBased>?>(null) }
     // Archivos propios aún sin enviar del todo, con su progreso de subida.
     val pendientes by remember(idSala) { cliente.room.getOutbox(idSala).flatten() }.collectAsState(emptyList())
+    // Mensajes con el borrado en la cola de envío: se ven atenuados hasta que el servidor lo confirma.
+    var porEliminar by remember(idSala) { mutableStateOf<TimelineEvent?>(null) }
+    val eliminando = pendientes.filter { it.sendError == null }.mapNotNull { (it.content as? RedactionEventContent)?.redacts }.toSet()
+    val borradosFallidos = pendientes.filter { it.sendError != null && it.content is RedactionEventContent }
+    LaunchedEffect(borradosFallidos.map { it.transactionId }) {
+        for (fallido in borradosFallidos) {
+            val evento = (fallido.content as? RedactionEventContent)?.redacts
+            if (mensajes.any { it.eventId == evento }) aviso = "No se ha podido eliminar el mensaje"
+            // Fuera de la cola: se puede volver a intentar y el aviso no se repite.
+            runCatching { cliente.room.cancelSendMessage(idSala, fallido.transactionId) }
+        }
+    }
     DisposableEffect(idSala) {
         sesion.salaAbierta = idSala
         onDispose { if (sesion.salaAbierta == idSala) sesion.salaAbierta = null }
@@ -413,6 +428,19 @@ fun PantallaConversacion(
     val hoy = LocalDate.now(zona)
     val anchoMaximo = (LocalConfiguration.current.screenWidthDp * 0.85f).dp
 
+    porEliminar?.let { e ->
+        ConfirmarEliminar(onCerrar = { porEliminar = null }) {
+            aviso = null
+            if (respondiendo?.eventId == e.eventId) respondiendo = null
+            if (editando?.eventId == e.eventId) {
+                editando = null
+                campo = TextFieldValue("")
+                menciones.clear()
+            }
+            Conversaciones.eliminar(cliente, idSala, e.eventId)
+        }
+    }
+
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).statusBarsPadding()
@@ -521,6 +549,8 @@ fun PantallaConversacion(
                                 }
                             }
                         } else null,
+                        onEliminar = if (e.sender == cliente.userId && e.eventId !in eliminando) ({ porEliminar = e }) else null,
+                        eliminando = e.eventId in eliminando,
                     )
                 }
             }
@@ -696,6 +726,8 @@ private fun Burbuja(
     estado: EstadoEnvio? = null,
     editado: Boolean = false,
     onEditar: (() -> Unit)? = null,
+    onEliminar: (() -> Unit)? = null,
+    eliminando: Boolean = false,
 ) {
     val colores = MaterialTheme.colorScheme
     val hora = if (editado) "editado · $hora" else hora
@@ -763,7 +795,7 @@ private fun Burbuja(
     )
 
     Box(
-        Modifier.fillMaxWidth().padding(top = if (separado) 6.dp else 2.dp)
+        Modifier.fillMaxWidth().padding(top = if (separado) 6.dp else 2.dp).alpha(if (eliminando) 0.4f else 1f)
             .pointerInput(evento.eventId) {
                 detectHorizontalDragGestures(
                     onDragStart = { arrastrando = true; arrastre = 0f },
@@ -862,11 +894,33 @@ private fun Burbuja(
                             onClick = { menuMensaje = false; onEditar() },
                         )
                     }
+                    if (onEliminar != null) {
+                        DropdownMenuItem(
+                            text = { Text("Eliminar") },
+                            leadingIcon = { Icon(Iconos.Eliminar, contentDescription = null) },
+                            colors = MenuDefaults.itemColors(textColor = colores.error, leadingIconColor = colores.error),
+                            onClick = { menuMensaje = false; onEliminar() },
+                        )
+                    }
                 }
             }
             if (reacciones.isNotEmpty()) FilaReacciones(reacciones, propio, anchoMaximo, tocarReaccion)
         }
     }
+}
+
+@Composable
+private fun ConfirmarEliminar(onCerrar: () -> Unit, onEliminar: () -> Unit) {
+    if (conBloqueo()) return
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { Text("¿Eliminar el mensaje?") },
+        text = { Text("Se elimina para todos los de la conversación y no se puede deshacer.") },
+        confirmButton = {
+            TextButton(onClick = { onCerrar(); onEliminar() }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } },
+    )
 }
 
 /** El texto del enlace muestra un sitio y la dirección es otra. */

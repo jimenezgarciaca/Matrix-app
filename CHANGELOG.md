@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.13.0
+
+- Eliminar mensajes propios (texto, imágenes y archivos) desde el menú de pulsación larga, con confirmación. Se eliminan para todos, también sus ediciones.
+- En la lista de conversaciones y en las citas, un mensaje eliminado aparece como «Mensaje eliminado».
+
 ## 0.12.0
 
 - Charla aparece al compartir desde otras apps: texto, enlaces, fotos y archivos, de uno en uno o varios a la vez (hasta 30). Primero se elige la conversación y allí se revisa antes de enviar.
