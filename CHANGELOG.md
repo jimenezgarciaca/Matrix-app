@@ -1,5 +1,10 @@
 # Cambios
 
+## 0.13.1
+
+- Corregido: no se podían eliminar mensajes ni retirar reacciones en salas de versiones antiguas de Matrix.
+- Eliminar necesita conexión: si falla, se avisa del motivo y el mensaje se queda como estaba.
+
 ## 0.13.0
 
 - Eliminar mensajes propios (texto, imágenes y archivos) desde el menú de pulsación larga, con confirmación. Se eliminan para todos, también sus ediciones.

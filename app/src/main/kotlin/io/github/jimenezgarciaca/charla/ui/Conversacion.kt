@@ -134,7 +134,6 @@ import de.connect2x.trixnity.client.store.sender
 import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.events.ClientEvent
-import de.connect2x.trixnity.core.model.events.m.room.RedactionEventContent
 import de.connect2x.trixnity.core.model.events.m.room.RoomMessageEventContent
 import io.github.jimenezgarciaca.charla.datos.Archivos
 import io.github.jimenezgarciaca.charla.datos.Avisos
@@ -301,18 +300,9 @@ fun PantallaConversacion(
     var porGuardar by remember { mutableStateOf<Pair<String, RoomMessageEventContent.FileBased>?>(null) }
     // Archivos propios aún sin enviar del todo, con su progreso de subida.
     val pendientes by remember(idSala) { cliente.room.getOutbox(idSala).flatten() }.collectAsState(emptyList())
-    // Mensajes con el borrado en la cola de envío: se ven atenuados hasta que el servidor lo confirma.
+    // Mensajes que se están eliminando: se ven atenuados hasta que desaparecen.
     var porEliminar by remember(idSala) { mutableStateOf<TimelineEvent?>(null) }
-    val eliminando = pendientes.filter { it.sendError == null }.mapNotNull { (it.content as? RedactionEventContent)?.redacts }.toSet()
-    val borradosFallidos = pendientes.filter { it.sendError != null && it.content is RedactionEventContent }
-    LaunchedEffect(borradosFallidos.map { it.transactionId }) {
-        for (fallido in borradosFallidos) {
-            val evento = (fallido.content as? RedactionEventContent)?.redacts
-            if (mensajes.any { it.eventId == evento }) aviso = "No se ha podido eliminar el mensaje"
-            // Fuera de la cola: se puede volver a intentar y el aviso no se repite.
-            runCatching { cliente.room.cancelSendMessage(idSala, fallido.transactionId) }
-        }
-    }
+    val eliminando by Conversaciones.eliminando.collectAsState()
     DisposableEffect(idSala) {
         sesion.salaAbierta = idSala
         onDispose { if (sesion.salaAbierta == idSala) sesion.salaAbierta = null }
@@ -437,7 +427,7 @@ fun PantallaConversacion(
                 campo = TextFieldValue("")
                 menciones.clear()
             }
-            Conversaciones.eliminar(cliente, idSala, e.eventId)
+            Conversaciones.eliminar(cliente, idSala, e.eventId) { aviso = it }
         }
     }
 
